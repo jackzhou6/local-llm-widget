@@ -345,7 +345,7 @@ namespace Qwen4Widget
             try
             {
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("# Local LLM Widget 配置（改完重启悬浮球生效）");
+                sb.AppendLine("# 本地模型悬浮控制球 配置（改完重启生效）");
                 sb.AppendLine("# 后端类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai");
                 sb.AppendLine("backend=" + Backend);
                 sb.AppendLine("baseUrl=" + (BaseUrl ?? ""));
