@@ -34,7 +34,9 @@
 跑本地大模型（Qwen4-35B-A3B、Ollama、llama.cpp、LM Studio、vLLM……）时，服务常驻后台一占就是十几 GB 内存，却经常忘了关；显存、温度、CPU 占用也看不见。
 这个控制球常驻屏幕右下角，像个小宠物一样把这些事都管起来——**只用一只 106×106 的小球 + 一张悬停卡 + 一颗小气泡**，不占地方、不撑大界面。
 
-> **v0.4（M1+M3）起已支持多后端**：`backend` / `baseUrl` / `processName` / `startScript` / `stopScript` / `logPath` / `pageTitleKeyword` / `launcherExe` / `modelName` 全部移进 `widget.ini`，换模型只改配置不改代码；内存 / CPU / GPU 指标直接取 Windows API 与 `nvidia-smi`，不再依赖引擎自己的 `/metrics`。
+> **v0.5（M4）起支持多引擎 / 多模型管理**：`widget.ini` 里可以写多个 `[model:名字]` 段，每段一套引擎（Strata / Ollama / llama.cpp / LM Studio / vLLM / OpenAI 兼容）；右键「模型 ▸」一键切换、自动拉起，启动控制球时也可用 `autoStart=1` 自动拉起当前模型；悬停卡会显示**接入的是哪家引擎的监控器**（右上角标签）+ 当前加载的模型 id + 数据来源（`Strata监控 · nvidia-smi`）。
+>
+> **v0.4（M1+M3）**：`backend` / `baseUrl` / `processName` / `startScript` / `stopScript` / `logPath` / `pageTitleKeyword` / `launcherExe` / `modelName` 全部移进 `widget.ini`，换模型只改配置不改代码；内存 / CPU / GPU 指标直接取 Windows API 与 `nvidia-smi`，不再依赖引擎自己的 `/metrics`。
 
 <p align="center">
   <img src="assets/ring.svg" alt="三色内存环示意" width="90%">
@@ -46,9 +48,11 @@
 |---|---|
 | 🧠 **三色内存环** | 外圈按系统内存切三段：🟢 薄荷绿=模型占用（按 `processName` 进程工作集，Ollama 取 `/api/ps`）、🔵 天蓝=其他占用（已用−模型）、⚪ 淡灰蓝=空闲；从正上方顺时针排布，段间留 3° 空隙 |
 | 🔄 **胶囊轮换** | 球底胶囊每 6 秒轮换一项，一次只显示一个不拥挤：`已用 25.2G` → `已用 79%` → `模型 16.8G` → `其他 9.6G` → `空闲 5.2G`；生成时显示 `72t/s`；离线显示 `未开` |
+| 🧩 **多模型 / 多引擎管理（M4）** | `widget.ini` 支持多个 `[model:名字]` 段，每段一套引擎配置；右键「模型：当前名 ▸」列出全部配置（● 当前打勾），点一下即切换并自动启动；子菜单底部自动扫描本机已装的 Ollama（列出每个已下载的模型）、llama.cpp、LM Studio、Strata，「＋ 添加并启动」一键纳管。`autoStart=1` 时控制球启动会自动拉起当前模型 |
+| 🛰 **接入引擎自带监控器（M4）** | 每个适配器从引擎自己的监控接口取数并标注来源：Strata `/health` `/status` `/metrics`（model、tok/s、queue、gpu_temp…）、Ollama `/api/ps`（name、size、size_vram）、llama.cpp `/health` `/slots` `/metrics`（Prometheus tokens_predicted）、LM Studio/vLLM `/v1/models`（模型 id）。悬停卡右上角显示引擎标签，最后一行显示 `监控 引擎 · nvidia-smi · 模型id`；Ollama 的「启动/关闭」直接走引擎 HTTP：`POST /api/generate` 预热 / `keep_alive:0` 卸载 |
 | 🔌 **多后端支持（M1+M2）** | `widget.ini` 里改 `backend` 即可切换：`auto`（自动识别）/ `strata` / `ollama` / `llamacpp` / `lmstudio` / `vllm` / `openai`（任意 OpenAI 兼容）。端口、进程名、日志、标签关键词都有后端默认值，也可逐项覆盖 |
 | 📊 **指标不依赖引擎（M3）** | 内存用 `GlobalMemoryStatusEx`、CPU 用 `GetSystemTimes`；GPU 温度 / 显存 / 利用率用 `nvidia-smi`（每 3 秒最多一次，查不到自动回退引擎 `/metrics`）。任何后端都能看内存 / CPU / GPU 监控 |
-| 🖱 **悬停信息卡** | 鼠标移上去，球左侧滑出奶油卡通风小卡片（不遮挡、不用系统 ToolTip）：标题（`modelName`）+ 状态与空闲时长、系统内存、显存/温度/利用率、CPU/模型内存；超阈值的那一行文字变橙/红 |
+| 🖱 **悬停信息卡** | 鼠标移上去，球左侧滑出奶油卡通风小卡片（不遮挡、不用系统 ToolTip）：标题（`modelName`）+ 右上角引擎标签（Strata / Ollama / …）+ 状态与空闲时长、系统内存、显存/温度/利用率、CPU/模型内存、最后一行小字「监控 来源 · 模型 id」；超阈值的那一行文字变橙/红 |
 | 🌡 **过热告警** | GPU ≥ 80°C 或 CPU ≥ 90% → 外圈光晕变橙、**小猫脸蒙红晕 + 右脸滴汗**、卡片显示「偏热」；GPU ≥ 88°C 更红。内存 ≥ 93% / 97% → 环里空闲段变橙/红。阈值都可在 `widget.ini` 改 |
 | 🌿 **空闲提醒** | 连续 N 分钟（默认 3）无调用：光晕变**枯叶黄**（图标尺寸不变），球旁弹 356×120 小气泡写「已经空闲 N 分钟…要关闭它释放内存吗？」；「先留着」（10 分钟后再提）与「关闭模型」两个卡通按钮左右对称；点关闭→「正在关闭…」→「已关闭，内存已释放 ✓」→ 球变灰「未开」。拖动球时气泡跟着走 |
 | 🚀 **一键启动 / 打开** | 左键单击：在线→按设置打开启动器（默认 DeepSeek Harness，可用 `launcherExe` 改成任意程序）或浏览器聊天页；离线→后台跑 `startScript`，等上线后自动打开目标。托盘双击同效 |
@@ -115,27 +119,53 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 
 ### 3. 配置 `widget.ini`
 
-所有键都可以不写（不写 = 默认值）；完整带注释的示例见 [`src/widget.ini.example`](src/widget.ini.example)。修改后重启控制球生效。
+配置分两层：**顶层**是全局设置，**每个 `[model:名字]` 段**是一套引擎 / 一个模型。完整带注释的示例见 [`src/widget.ini.example`](src/widget.ini.example)，修改后重启控制球生效。
+
+**顶层（全局）**
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `activeModel` | 第一段的名字 | 当前选中的模型配置（右键「模型」切换时自动改写） |
+| `autoStart` | `0` | `1` = 启动控制球时若当前模型离线，自动拉起它 |
+| `idleMinutes` | `3` | 连续多少分钟没被调用触发空闲提醒；`0` = 不提醒 |
+| `clickAction` | `harness` | 左键单击打开什么：`harness` = 启动器（默认 DeepSeek Harness），`web` = 浏览器聊天页 |
+| `x` / `y` | `-1` | 控制球位置（`-1` = 默认右下角）；拖动后自动保存 |
+| `ramWarnPct` / `ramCritPct` | `93` / `97` | 系统内存 ≥ 该值：空闲段变橙 / 变红 + 光晕变色 |
+| `tempWarnC` / `tempCritC` | `80` / `88` | GPU 温度 ≥ 该值：脸红流汗「偏热」/ 红色告警 |
+| `cpuWarnPct` | `90` | CPU 占用率 ≥ 该值：计入过热告警 |
+
+**每个 `[model:名字]` 段（兼容老格式：不写段时顶层键就是「默认」这套）**
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `backend` | `auto` | 后端类型：`auto` / `strata` / `ollama` / `llamacpp` / `lmstudio` / `vllm` / `openai` |
 | `baseUrl` | 按后端 | 服务地址，如 `http://127.0.0.1:11434`；`auto` 下不写会依次探测 8080 / 11434 / 1234 / 8000 |
 | `processName` | 按后端 | 模型进程名，用于统计模型内存；`strata` / `ollama` / `llama-server` / `LM Studio` / `python` |
-| `startScript` | `start_qwen4.cmd` | 启动脚本；可写相对安装根目录的路径，支持 `%LOCALAPPDATA%` 这类环境变量 |
-| `stopScript` | `stop_qwen4.cmd` | 关闭脚本，同上 |
+| `startScript` | 空 = 回退 `start_qwen4.cmd`（仅默认配置 / strata/auto） | 启动脚本；可写相对安装根目录的路径，支持 `%LOCALAPPDATA%` 这类环境变量 |
+| `stopScript` | 空 = 回退 `stop_qwen4.cmd`（同上） | 关闭脚本，同上 |
+| `startCommand` | 空 | 没有脚本的引擎直接跑的隐藏命令（`cmd /c`、无窗口），如 `"C:\...\ollama.exe" serve`；配了它就不走脚本 |
+| `stopCommand` | 空 | 直接跑的关闭命令（如 `lms server stop`）；配了它就不走脚本 |
+| `loadModel` | 空 | 该引擎内要加载的模型 id（如 Ollama 的 `qwen3:8b`）。Ollama 启动时自动 `POST /api/generate` 预热它（`keep_alive: 24h`），关闭时 `keep_alive: 0` 卸载 |
 | `logPath` | 按后端 | 引擎日志（判断最后调用时间）；`strata` 默认 `logs\serve_engine.log`，`ollama` 默认 `%LOCALAPPDATA%\Ollama\server.log` |
 | `pageTitleKeyword` | 按后端 | 浏览器聊天页标签关键词，用于复用已打开的标签；默认 `Strata` / `Ollama` / `llama.cpp` / `LM Studio` / `vLLM` |
 | `launcherExe` | DeepSeek Harness | 左键「打开 DeepSeek Harness」实际启动的程序 |
 | `modelName` | 按后端 | 悬停卡标题显示的模型名，如 `Qwen4-35B-A3B 本地模型` |
-| `idleMinutes` | `3` | 连续多少分钟没被调用触发空闲提醒；`0` = 不提醒 |
-| `clickAction` | `harness` | 左键单击打开什么：`harness` = 启动器（默认 DeepSeek Harness），`web` = 浏览器聊天页 |
-| `x` / `y` | `-1` | 控制球位置（`-1` = 默认右下角）；拖动后自动保存 |
-| `ramWarnPct` | `93` | 系统内存 ≥ 该值：空闲段变橙 + 橙色光晕 |
-| `ramCritPct` | `97` | 系统内存 ≥ 该值：空闲段变红 + 红色光晕 |
-| `tempWarnC` | `80` | GPU 温度 ≥ 该值（或 CPU ≥ `cpuWarnPct`）：光晕变橙 + 脸红流汗 + 「偏热」 |
-| `tempCritC` | `88` | GPU 温度 ≥ 该值：光晕变红 |
-| `cpuWarnPct` | `90` | CPU 占用率 ≥ 该值：计入过热告警 |
+
+**写法示例（同一台电脑同时管 Strata 的 Qwen4 和 Ollama 的模型）**
+
+```ini
+activeModel=默认
+autoStart=1
+
+[model:默认]
+backend=auto
+
+[model:Ollama · qwen3:8b]
+backend=ollama
+loadModel=qwen3:8b
+startCommand="%LOCALAPPDATA%\Programs\Ollama\ollama.exe" serve
+modelName=Ollama · qwen3:8b
+```
 
 ### 4. 桌面快捷方式与开机自启
 
@@ -177,9 +207,20 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 | llama.cpp server | `/health` 返回 `status: ok` | `/slots` 任一 `is_processing: true` | `tokens_predicted_total` 差分 |
 | LM Studio / vLLM / OpenAI 兼容 | `/v1/models` 有响应 | — | — |
 
+**各引擎自带监控器的接入（M4）**
+
+| 引擎 | 监控器接口 | 引擎自报的数据 | 控制球怎么用 |
+|---|---|---|---|
+| Strata | `/health` `/status` `/metrics` | model、loaded、busy、queued、live.state、tok_s、gpu_temp、gpu_mem_used/total、gpu_util、cpu、ram_used/total、arena_mib、expert_slots | `ModelId`=model；tok/s 与忙碌状态；GPU/内存数值在 nvidia-smi / Windows API 取不到时兜底 |
+| Ollama | `/api/ps` `/api/version` `/api/generate` | name、size、size_vram | `ModelId`=name；`ModelRam`=size（引擎自报优先）；启动走 `POST /api/generate` 预热 `loadModel`，关闭走 `keep_alive:0` 卸载；未加载模型显示「未运行」 |
+| llama.cpp server | `/health` `/slots` `/metrics` `/v1/models` | 模型 id、is_processing、tokens_predicted_total | `ModelId`=id；busy 看 slots；tok/s 由 tokens_predicted 差分 |
+| LM Studio / vLLM / OpenAI 兼容 | `/v1/models` | 模型 id 列表 | `ModelId`=第一个 id；`Loaded`=列表非空 |
+
+悬停卡右上角的引擎标签 + 最后一行 `监控 Strata监控 · nvidia-smi · qwen4-35b-a3b-ud-iq4_xs` 就是这一轮实际用到的监控器来源。
+
 ## 🗺 Roadmap：通用型本地模型控制器
 
-**结论：完全可以做成通用的本地模型悬浮窗控制器。** UI 层（三色环、轮换胶囊、悬停卡、告警、提醒气泡、菜单）本来就是通用的，只需要把“状态/指标采集”抽象成 Adapter。目前 M1 / M2 / M3 已完成：
+**结论：完全可以做成通用的本地模型悬浮窗控制器。** UI 层（三色环、轮换胶囊、悬停卡、告警、提醒气泡、菜单）本来就是通用的，只需要把“状态/指标采集”抽象成 Adapter。目前 M1 ~ M4 已完成：
 
 ```text
                ┌─────────────────────────────────────────┐
@@ -200,8 +241,13 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
   - 内存 / CPU：Windows API `GlobalMemoryStatusEx` + `GetSystemTimes`
   - GPU 温度 / 显存 / 利用率：`nvidia-smi`（失败回退引擎自报值）
   - 模型内存：引擎自报（Ollama）或按进程名反查工作集
-- [ ] **M4 打磨**：托盘多服务切换、首次运行向导（选后端→填端口→生成脚本）、安装包/便携 zip、设置面板（GUI 改 widget.ini）、浅色主题
-- [ ] **M5 众测**：欢迎在 Issues 里贴你的后端 & 截图，帮忙验证 Ollama / llama.cpp / vLLM 实机表现
+- [x] **M4 多引擎 / 多模型管理**：
+  - 配置升级为多段 `[model:名字]` + `activeModel` + `autoStart`（老版单段 ini 自动兼容成「默认」）
+  - 右键「模型：当前名 ▸」：列出全部配置一键切换（离线自动启动）；子菜单底部 `EngineDetector` 扫描本机已装引擎——Ollama（扫 `~/.ollama/models/manifests` 列出每个已下载模型）、llama.cpp（`llama-server.exe`）、LM Studio（`lms.exe`）、Strata（`engine\*\strata.exe`），「＋ 添加并启动」一键纳管
+  - 接入各引擎自带监控器数据：`ModelId`（当前加载的模型）、`EngineName`、`DataSource`（悬停卡右上角引擎标签 + 最后一行「监控 来源 · 模型id」）、Ollama `size_vram`；指标缺失时回退引擎自报值
+  - `EngineHub` 启停：脚本 / 隐藏命令 / Ollama HTTP（`ollama serve` → `POST /api/generate` 预热 `loadModel`；关闭 → `keep_alive: 0` 卸载）；Ollama 未加载模型视为「未运行」，可再次点击启动
+- [ ] **M5 打磨**：托盘多服务切换、首次运行向导（选后端→填端口→生成脚本）、安装包/便携 zip、设置面板（GUI 改 widget.ini）、浅色主题
+- [ ] **M6 众测**：欢迎在 Issues 里贴你的后端 & 截图，帮忙验证 Ollama / llama.cpp / vLLM 实机表现
 
 ## 🩺 常见问题
 
@@ -210,7 +256,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 | 球被其他软件盖住 | 本程序已每 0.8s 重新置顶；若仍有遮挡可尝试把对方窗口取消置顶或把球拖到别处 |
 | 显存 / 温度一直是 0 | 没有 N 卡或 `nvidia-smi` 不在 PATH；控制球每 60 秒重试一次，期间回退引擎自报值（未开引擎时为 0）。非 N 卡用户仍可正常看内存与 CPU |
 | 挂了 Ollama 却显示未开 | 确认 `baseUrl`（默认 `http://127.0.0.1:11434`）或直接把 `backend=ollama`；`auto` 模式只在没写 `baseUrl` 时才扫其它端口 |
-| 关闭模型时没反应 | 控制球调用的是 `startScript` / `stopScript` 指向的脚本，不写就是安装根目录的 `start_qwen4.cmd` / `stop_qwen4.cmd` |
+| 关闭模型时没反应 | 控制球调用的是 `startScript` / `stopScript` 指向的脚本，不写就是安装根目录的 `start_qwen4.cmd` / `stop_qwen4.cmd`；其它引擎请在对应 `[model:]` 段写 `stopCommand` |
 | 提示里「系统内存 0.0/0.0」 | 已改用 Windows API 取内存；Strata 引擎的 `/metrics` 里 `hardware` 嵌套了 `gpu_pcie_bottleneck`，代码也改为整段 JSON 正则匹配作为兜底 |
 | 提醒里文字被按钮压住 | 气泡文字设置了 `NoWrap`，只用 `\n` 换行；改文案请自己控制每行长度（约 16 个汉字以内） |
 | 关闭模型后立刻重启偶发 cuBLAS status 14 | 显存未完全释放；等几秒显存归零后重试即可（与控制球无关） |
