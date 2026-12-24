@@ -197,12 +197,73 @@ namespace Qwen4Widget
         public static string WidgetDir { get { return Path.GetDirectoryName(Application.ExecutablePath); } }
         public static string Root { get { return Path.GetDirectoryName(WidgetDir); } }
         public static string MascotPng { get { return Path.Combine(WidgetDir, "mascot_256.png"); } }
-        public static string StartCmd { get { return Path.Combine(Root, "start_qwen4.cmd"); } }
-        public static string StopCmd { get { return Path.Combine(Root, "stop_qwen4.cmd"); } }
-        public static string EngineLog { get { return Path.Combine(Path.Combine(Root, "logs"), "serve_engine.log"); } }
         public static string IniPath { get { return Path.Combine(WidgetDir, "widget.ini"); } }
-        public static string BaseUrl { get { return "http://127.0.0.1:8080"; } }
-        public static string HarnessExe { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\DeepSeek Harness\DeepSeek Harness.exe"); } }
+
+        // 环境变量展开（%LOCALAPPDATA% 这类写法也能用）
+        public static string Expand(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return "";
+            return Environment.ExpandEnvironmentVariables(p.Trim().Trim('"'));
+        }
+
+        // 配置里写相对路径时，一律相对安装根目录（widget 的上一级），换盘符也能用
+        public static string Resolve(string configured, string fallbackRel)
+        {
+            string e = Expand(configured);
+            if (e.Length == 0) e = fallbackRel;
+            if (e.Length == 0) return "";
+            if (!Path.IsPathRooted(e)) e = Path.Combine(Root, e);
+            return e;
+        }
+
+        public static string StartCmd { get { return Resolve(Settings.StartScript, @"start_qwen4.cmd"); } }
+        public static string StopCmd { get { return Resolve(Settings.StopScript, @"stop_qwen4.cmd"); } }
+        public static string EngineLog { get { return Resolve(Settings.LogPath, BackendCatalog.DefaultLogPath(Settings.Backend)); } }
+
+        public static string BaseUrl
+        {
+            get
+            {
+                string u = Expand(Settings.BaseUrl);
+                if (u.Length == 0) u = BackendCatalog.DefaultBaseUrl(Settings.Backend);
+                if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = "http://" + u;
+                return u.TrimEnd('/');
+            }
+        }
+
+        public static string HarnessExe
+        {
+            get { return Resolve(Settings.LauncherExe, @"%LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe"); }
+        }
+
+        public static string PageTitleKeyword
+        {
+            get
+            {
+                string k = (Settings.PageTitleKeyword ?? "").Trim();
+                return k.Length > 0 ? k : BackendCatalog.DefaultPageKeyword(Settings.Backend);
+            }
+        }
+
+        public static string ModelName
+        {
+            get
+            {
+                string n = (Settings.ModelName ?? "").Trim();
+                return n.Length > 0 ? n : BackendCatalog.DefaultModelName(Settings.Backend);
+            }
+        }
+
+        public static string ProcessName
+        {
+            get
+            {
+                string p = (Settings.ProcessName ?? "").Trim();
+                if (p.Length == 0) p = BackendCatalog.DefaultProcess(Settings.Backend);
+                if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) p = p.Substring(0, p.Length - 4);
+                return p;
+            }
+        }
     }
 
     public static class Settings
@@ -211,7 +272,7 @@ namespace Qwen4Widget
         public static DateTime SnoozeUntil = DateTime.MinValue;
         public static int PosX = -1;
         public static int PosY = -1;
-        // 左键单击打开的目标：web = 浏览器聊天页；harness = DeepSeek Harness 客户端
+        // 左键单击打开的目标：web = 浏览器聊天页；harness = 启动器（默认 DeepSeek Harness）
         public static string ClickAction = "web";
         // 监控告警阈值
         public static int RamWarnPct = 93;   // 系统内存占用 ≥ 该值：橙色告警
@@ -220,18 +281,50 @@ namespace Qwen4Widget
         public static int TempCritC = 88;    // GPU 温度 ≥ 该值：红色告警
         public static int CpuWarnPct = 90;   // CPU 占用 ≥ 该值：计入过热告警
 
+        // ===== M1：外置配置（全部在 widget.ini 里改，换模型不用改代码）=====
+        // 后端类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai
+        public static string Backend = "auto";
+        // 服务地址，如 http://127.0.0.1:11434；空 = 按后端默认端口
+        public static string BaseUrl = "";
+        // 模型进程名（统计模型占用内存用，如 strata / ollama / llama-server）；空 = 按后端默认
+        public static string ProcessName = "";
+        // 启动 / 关闭脚本；空 = start_qwen4.cmd / stop_qwen4.cmd（相对安装根目录）
+        public static string StartScript = "";
+        public static string StopScript = "";
+        // 引擎日志（判断最后一次调用时间）；空 = 按后端默认
+        public static string LogPath = "";
+        // 浏览器聊天页标签关键词（复用已打开的标签页）；空 = 按后端默认
+        public static string PageTitleKeyword = "";
+        // 左键打开的客户端（默认 DeepSeek Harness）；空 = 默认路径
+        public static string LauncherExe = "";
+        // 悬停卡上显示的模型名；空 = 按后端默认
+        public static string ModelName = "";
+
         public static void Load()
         {
             try
             {
                 if (!File.Exists(Paths.IniPath)) return;
-                foreach (string line in File.ReadAllLines(Paths.IniPath))
+                foreach (string raw in File.ReadAllLines(Paths.IniPath))
                 {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";")) continue;
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
                     string k = line.Substring(0, eq).Trim();
                     string v = line.Substring(eq + 1).Trim();
+                    // 字符串配置
                     if (k == "clickAction") { ClickAction = (v == "harness") ? "harness" : "web"; continue; }
+                    if (k == "backend") { Backend = BackendCatalog.Normalize(v); continue; }
+                    if (k == "baseUrl") { BaseUrl = v; continue; }
+                    if (k == "processName") { ProcessName = v; continue; }
+                    if (k == "startScript") { StartScript = v; continue; }
+                    if (k == "stopScript") { StopScript = v; continue; }
+                    if (k == "logPath") { LogPath = v; continue; }
+                    if (k == "pageTitleKeyword") { PageTitleKeyword = v; continue; }
+                    if (k == "launcherExe") { LauncherExe = v; continue; }
+                    if (k == "modelName") { ModelName = v; continue; }
+                    // 数值配置
                     int iv;
                     if (!int.TryParse(v, out iv)) continue;
                     if (k == "idleMinutes") IdleMinutes = Math.Max(0, iv);
@@ -252,6 +345,17 @@ namespace Qwen4Widget
             try
             {
                 StringBuilder sb = new StringBuilder();
+                sb.AppendLine("# Local LLM Widget 配置（改完重启悬浮球生效）");
+                sb.AppendLine("# 后端类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai");
+                sb.AppendLine("backend=" + Backend);
+                sb.AppendLine("baseUrl=" + (BaseUrl ?? ""));
+                sb.AppendLine("processName=" + (ProcessName ?? ""));
+                sb.AppendLine("startScript=" + (StartScript ?? ""));
+                sb.AppendLine("stopScript=" + (StopScript ?? ""));
+                sb.AppendLine("logPath=" + (LogPath ?? ""));
+                sb.AppendLine("pageTitleKeyword=" + (PageTitleKeyword ?? ""));
+                sb.AppendLine("launcherExe=" + (LauncherExe ?? ""));
+                sb.AppendLine("modelName=" + (ModelName ?? ""));
                 sb.AppendLine("idleMinutes=" + IdleMinutes);
                 sb.AppendLine("clickAction=" + ClickAction);
                 sb.AppendLine("x=" + PosX);
@@ -264,118 +368,6 @@ namespace Qwen4Widget
                 File.WriteAllText(Paths.IniPath, sb.ToString(), Encoding.UTF8);
             }
             catch { }
-        }
-    }
-
-    public class Poller
-    {
-        public volatile Snapshot Snap = new Snapshot();
-        private ManualResetEvent stop = new ManualResetEvent(false);
-        private Thread th;
-
-        public void Start()
-        {
-            th = new Thread(Loop);
-            th.IsBackground = true;
-            th.Start();
-        }
-
-        public void Stop() { stop.Set(); }
-
-        private static string Get(string url, int timeoutMs)
-        {
-            try
-            {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-                req.Proxy = null;
-                req.Timeout = timeoutMs;
-                req.ReadWriteTimeout = timeoutMs;
-                req.KeepAlive = false;
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    return sr.ReadToEnd();
-            }
-            catch { return null; }
-        }
-
-        private static long MatchLong(string s, string pattern)
-        {
-            long v = 0;
-            if (s == null) return 0;
-            Match m = Regex.Match(s, pattern);
-            if (m.Success) long.TryParse(m.Groups[1].Value, out v);
-            return v;
-        }
-
-        private static double MatchDouble(string s, string pattern)
-        {
-            double v = 0;
-            if (s == null) return 0;
-            Match m = Regex.Match(s, pattern);
-            if (m.Success) double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
-            return v;
-        }
-
-        private void Loop()
-        {
-            while (!stop.WaitOne(0))
-            {
-                Snapshot s = new Snapshot();
-                try
-                {
-                    string h = Get(Paths.BaseUrl + "/health", 700);
-                    if (h != null && Regex.IsMatch(h, "\"status\"\\s*:\\s*\"ok\""))
-                    {
-                        s.Online = true;
-                        s.Loaded = Regex.IsMatch(h, "\"loaded\"\\s*:\\s*true");
-                        string st = Get(Paths.BaseUrl + "/status", 700);
-                        s.Busy = Regex.IsMatch(st ?? "", "\"busy\"\\s*:\\s*true");
-                        s.Queued = (int)MatchLong(st, "\"queued\"\\s*:\\s*(\\d+)");
-                        string mt = Get(Paths.BaseUrl + "/metrics", 900);
-                        if (mt != null)
-                        {
-                            Match ml = Regex.Match(mt, "\"live\"\\s*:\\s*\\{([^}]*)\\}");
-                            if (ml.Success)
-                            {
-                                string lv = ml.Groups[1].Value;
-                                Match ms = Regex.Match(lv, "\"state\"\\s*:\\s*\"([^\"]*)\"");
-                                if (ms.Success) s.LiveState = ms.Groups[1].Value;
-                                s.TokS = MatchDouble(lv, "\"tok_s\"\\s*:\\s*([0-9.]+)");
-                            }
-                            // hardware 对象里有嵌套对象（gpu_pcie_bottleneck），不能用 [^}]* 截取，直接在整段 JSON 里匹配各字段
-                            s.GpuUtil = MatchDouble(mt, "\"gpu_util\"\\s*:\\s*([0-9.]+)");
-                            s.GpuUsed = MatchLong(mt, "\"gpu_mem_used\"\\s*:\\s*(\\d+)");
-                            s.GpuTotal = MatchLong(mt, "\"gpu_mem_total\"\\s*:\\s*(\\d+)");
-                            s.GpuTemp = MatchDouble(mt, "\"gpu_temp\"\\s*:\\s*([0-9.]+)");
-                            s.CpuUtil = MatchDouble(mt, "\"cpu\"\\s*:\\s*([0-9.]+)");
-                            s.RamUsed = MatchLong(mt, "\"ram_used\"\\s*:\\s*(\\d+)");
-                            s.RamTotal = MatchLong(mt, "\"ram_total\"\\s*:\\s*(\\d+)");
-                            s.ArenaMib = MatchLong(mt, "\"arena_mib\"\\s*:\\s*(\\d+)");
-                            s.Slots = MatchLong(mt, "\"expert_slots\"\\s*:\\s*(\\d+)");
-                            s.SlotsTotal = MatchLong(mt, "\"experts\"\\s*:\\s*(\\d+)");
-                        }
-                        try
-                        {
-                            foreach (Process p in Process.GetProcessesByName("strata"))
-                            {
-                                try { s.ModelRam += p.WorkingSet64; } catch { }
-                                try { p.Dispose(); } catch { }
-                            }
-                        }
-                        catch { }
-                        if (s.ModelRam == 0 && s.ArenaMib > 0) s.ModelRam = s.ArenaMib * 1024L * 1024L;
-                        try
-                        {
-                            if (File.Exists(Paths.EngineLog)) s.LastActivity = File.GetLastWriteTime(Paths.EngineLog);
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-                s.Updated = DateTime.Now;
-                Snap = s;
-                stop.WaitOne(1000);
-            }
         }
     }
 
