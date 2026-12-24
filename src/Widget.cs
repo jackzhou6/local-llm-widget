@@ -53,6 +53,12 @@ namespace Qwen4Widget
         private int pillPhase = 0;
         private DateTime pillPhaseAt = DateTime.MinValue;
 
+        // ===== M4：多模型切换 / 自动拉起 =====
+        private readonly DateTime startedAt = DateTime.Now;
+        private bool autoStartChecked = false;
+        private string pendingSwitchTo = "";
+        private DateTime pendingSwitchAt = DateTime.MinValue;
+
         public WidgetForm()
         {
             Text = "本地模型悬浮控制球";
@@ -171,7 +177,7 @@ namespace Qwen4Widget
             ToolStripMenuItem miOpen = new ToolStripMenuItem("打开聊天页面（浏览器）");
             miOpen.Click += delegate { OpenChat(); };
             ToolStripMenuItem miStart = new ToolStripMenuItem("启动模型服务");
-            miStart.Click += delegate { StartService(); };
+            miStart.Click += delegate { StartService(false); };
             ToolStripMenuItem miStop = new ToolStripMenuItem("关闭模型服务（释放内存）");
             miStop.Click += delegate { StopService(); };
 
@@ -204,6 +210,13 @@ namespace Qwen4Widget
             ToolStripMenuItem miAuto = new ToolStripMenuItem("开机自动启动控制球");
             miAuto.Click += delegate { ToggleStartup(); };
             miSettings.DropDownItems.Add(miAuto);
+            ToolStripMenuItem miAutoStart = new ToolStripMenuItem("启动控制球时自动拉起当前模型");
+            miAutoStart.Click += delegate { Settings.AutoStart = !Settings.AutoStart; Settings.Save(); };
+            miSettings.DropDownItems.Add(miAutoStart);
+
+            // 模型：选择 / 切换 / 添加本机其它引擎的模型（Ollama、llama.cpp、LM Studio、Strata…）
+            ToolStripMenuItem miModels = new ToolStripMenuItem("模型");
+            miModels.DropDownOpening += delegate { BuildModelsMenu(miModels); };
 
             ToolStripMenuItem miExit = new ToolStripMenuItem("退出控制球");
             miExit.Click += delegate { ExitApp(); };
@@ -211,6 +224,7 @@ namespace Qwen4Widget
             m.Items.Add(miHarness);
             m.Items.Add(miOpen);
             m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(miModels);
             m.Items.Add(miStart);
             m.Items.Add(miStop);
             m.Items.Add(new ToolStripSeparator());
@@ -221,8 +235,9 @@ namespace Qwen4Widget
             m.Opening += delegate
             {
                 Snapshot s = poller.Snap;
-                miStart.Enabled = !s.Online;
-                miStop.Enabled = s.Online;
+                bool running = State() != "off";
+                miStart.Enabled = !running;
+                miStop.Enabled = running;
                 miClickWeb.Checked = Settings.ClickAction == "web";
                 miClickHarness.Checked = Settings.ClickAction == "harness";
                 foreach (ToolStripItem it in miIdle.DropDownItems)
@@ -233,8 +248,82 @@ namespace Qwen4Widget
                     else tm.Checked = tm.Text.StartsWith(Settings.IdleMinutes + " 分钟");
                 }
                 miAuto.Checked = File.Exists(StartupShortcutPath());
+                miAutoStart.Checked = Settings.AutoStart;
+                string an = Settings.ActiveProfile.Name;
+                miModels.Text = "模型：" + (an.Length > 10 ? an.Substring(0, 10) + "…" : an) + " ▸";
             };
             return m;
+        }
+
+        // 「模型」子菜单：列出 widget.ini 里所有 [model:xxx] 配置（当前选中打勾），
+        // 下面附上本机扫描到、还没添加的引擎/模型（Ollama 的每个已下载模型一条）
+        private void BuildModelsMenu(ToolStripMenuItem parent)
+        {
+            parent.DropDownItems.Clear();
+            string active = Settings.ActiveProfile.Name;
+            foreach (EngineProfile prof in Settings.Profiles)
+            {
+                EngineProfile pc = prof;
+                bool isActive = prof.Name == active;
+                string label = (isActive ? "● " : "○ ") + prof.Name;
+                if (!string.IsNullOrEmpty(prof.LoadModel)) label += "  [" + prof.LoadModel + "]";
+                ToolStripMenuItem it = new ToolStripMenuItem(label);
+                it.Checked = isActive;
+                it.Click += delegate { SwitchModel(pc); };
+                parent.DropDownItems.Add(it);
+            }
+            parent.DropDownItems.Add(new ToolStripSeparator());
+
+            List<EngineProfile> found = EngineDetector.DetectNew();
+            if (found.Count == 0)
+            {
+                ToolStripMenuItem none = new ToolStripMenuItem("本机没有发现其它可添加的引擎");
+                none.Enabled = false;
+                parent.DropDownItems.Add(none);
+            }
+            else
+            {
+                foreach (EngineProfile cand in found)
+                {
+                    EngineProfile cc = cand;
+                    ToolStripMenuItem it = new ToolStripMenuItem("＋ 添加并启动：" + cand.Name);
+                    it.Click += delegate
+                    {
+                        EngineProfile added = new EngineProfile();
+                        added.Name = cc.Name; added.Backend = cc.Backend; added.BaseUrl = cc.BaseUrl;
+                        added.ProcessName = cc.ProcessName; added.StartScript = cc.StartScript; added.StopScript = cc.StopScript;
+                        added.StartCommand = cc.StartCommand; added.StopCommand = cc.StopCommand; added.LoadModel = cc.LoadModel;
+                        added.LogPath = cc.LogPath; added.PageTitleKeyword = cc.PageTitleKeyword; added.LauncherExe = cc.LauncherExe;
+                        added.ModelName = cc.ModelName;
+                        if (Settings.FindProfile(added.Name) == null) Settings.Profiles.Add(added);
+                        SwitchModel(added);
+                    };
+                    parent.DropDownItems.Add(it);
+                }
+            }
+        }
+
+        // 切换当前模型：存 activeModel → 清掉旧状态 → 1.5 秒后若还没在线就自动拉起它
+        private void SwitchModel(EngineProfile p)
+        {
+            if (p == null) return;
+            bool same = (p.Name == Settings.ActiveProfile.Name);
+            if (!same)
+            {
+                Settings.ActiveModel = p.Name;
+                Settings.SnoozeUntil = DateTime.MinValue;
+                Settings.Save();
+                CloseReminder(0);
+                pendingOpenUntil = DateTime.MinValue;
+                poller.Snap = new Snapshot(); // 立刻清空上一套模型的状态，避免张冠李戴
+                pendingSwitchTo = p.Name;
+                pendingSwitchAt = DateTime.Now.AddMilliseconds(1600);
+            }
+            else if (State() == "off")
+            {
+                pendingSwitchTo = p.Name;
+                pendingSwitchAt = DateTime.Now;
+            }
         }
 
         private static string StartupShortcutPath()
@@ -279,6 +368,8 @@ namespace Qwen4Widget
         {
             Snapshot s = poller.Snap;
             if (!s.Online) return "off";
+            // Ollama 这类“服务常驻、模型可加载/卸载”的引擎：服务在但没加载模型 = 内存已释放，视为“未运行”
+            if (string.Equals(poller.ActiveBackend, "ollama", StringComparison.OrdinalIgnoreCase) && !s.Loaded) return "off";
             if (s.Busy || s.Queued > 0 || s.LiveState == "generating" || s.LiveState == "reading") return "busy";
             return "idle";
         }
@@ -361,6 +452,20 @@ namespace Qwen4Widget
                     if (shortT.Length > 62) shortT = shortT.Substring(0, 62);
                     try { tray.Text = shortT; } catch { }
                 }
+            }
+
+            // 自动拉起当前模型（设置里打开「启动控制球时自动拉起当前模型」）：等轮询跑几轮后再判断
+            if (!autoStartChecked && (now - startedAt).TotalSeconds > 7)
+            {
+                autoStartChecked = true;
+                if (Settings.AutoStart && st == "off") StartService(true);
+            }
+            // 切换模型后：给轮询 1.6 秒看新模型在不在线，不在线就自动拉起
+            if (pendingSwitchTo.Length > 0 && now >= pendingSwitchAt)
+            {
+                string target = pendingSwitchTo;
+                pendingSwitchTo = "";
+                if (target == Settings.ActiveProfile.Name && st == "off") StartService(true);
             }
 
             // 离线时点了左键：等待模型上线后自动打开目标
@@ -505,7 +610,7 @@ namespace Qwen4Widget
         // ================= 打开目标 =================
         private void OpenChat()
         {
-            if (!poller.Snap.Online) { StartService(); return; }
+            if (State() == "off") { StartService(false); return; }
             // 1) 用 UI Automation 在所有浏览器窗口里找标题含关键词（默认 Strata，可在 widget.ini 的 pageTitleKeyword 改）的标签页
             //    （即使它不是当前激活标签也能找到），找到就把该标签选中并把窗口提到前台，不会新开标签页/窗口
             string keyword = poller.PageKeyword;
@@ -551,44 +656,41 @@ namespace Qwen4Widget
         // 左键单击（或托盘双击）：在线 → 按设置打开 Harness / 浏览器页；离线 → 先启动模型，等上线后再打开目标
         private void HandlePrimaryClick()
         {
-            if (poller.Snap.Online)
+            if (State() != "off")
             {
                 if (Settings.ClickAction == "harness") OpenHarness(); else OpenChat();
                 return;
             }
             pendingOpenUntil = DateTime.Now.AddSeconds(120);
-            StartService();
+            StartService(false);
         }
 
-        private void StartService()
+        // 启动当前选中的模型：按这套配置的 startScript / startCommand / 引擎默认方式（Ollama 会自动 serve + 预热）
+        private bool StartService(bool quiet)
         {
-            if (poller.Snap.Online) return;
-            try
+            if (State() != "off") return true;
+            EngineProfile p = Settings.ActiveProfile;
+            if (!EngineHub.Start(p))
             {
-                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c start \"\" /min \"" + Paths.StartCmd + "\"");
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-                Process.Start(psi);
-                if (Settings.ClickAction == "harness")
-                    ShowInfoBubble("正在启动本地模型，约 30 秒后可用。\n启动后会自动打开 DeepSeek Harness。", 6000);
-                else
-                    ShowInfoBubble("正在启动本地模型，约 30 秒后可用。\n启动后点我打开聊天页面。", 6000);
+                ShowInfoBubble("「" + p.Name + "」还没有配置启动方式。\n请在 widget.ini 里给它写 startScript 或 startCommand。", 7000);
+                return false;
             }
-            catch { }
+            if (!quiet)
+            {
+                if (Settings.ClickAction == "harness")
+                    ShowInfoBubble("正在启动「" + p.Name + "」…\n上线后会自动打开 DeepSeek Harness。", 6000);
+                else
+                    ShowInfoBubble("正在启动「" + p.Name + "」…\n上线后点我打开聊天页面。", 6000);
+            }
+            return true;
         }
 
+        // 关闭当前模型：按这套配置的 stopScript / stopCommand；Ollama 则调用引擎接口把模型从内存卸载
         private void StopService()
         {
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + Paths.StopCmd + "\"\"");
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-                Process.Start(psi);
-            }
-            catch { }
+            EngineProfile p = Settings.ActiveProfile;
+            if (!EngineHub.Stop(p, poller.Snap.ModelId))
+                ShowInfoBubble("「" + p.Name + "」还没有配置关闭方式。\n请在 widget.ini 里给它写 stopScript 或 stopCommand。", 6000);
         }
 
         // ================= 鼠标 =================
@@ -840,13 +942,35 @@ namespace Qwen4Widget
             // 标题：widget.ini 的 modelName，没写就用当前后端的默认名（如 Qwen4-35B-A3B 本地模型 / Ollama 本地模型）
             string title = poller.ModelTitle;
             if (string.IsNullOrEmpty(title)) title = Paths.ModelName;
+            // 右上角小标签：当前接入的是哪家引擎的监控器（Strata / Ollama / llama.cpp server …）
+            float titleW = CardW - x - 8f;
+            string engTag = s.Online ? s.EngineName : "";
+            if (engTag.Length > 0)
+            {
+                using (Font ef = new Font("Microsoft YaHei UI", 6.3f, FontStyle.Bold, GraphicsUnit.Point))
+                {
+                    SizeF es = g.MeasureString(engTag, ef);
+                    float ew = es.Width + 3f;
+                    RectangleF tagR = new RectangleF(CardW - ew - 7f, 4f, ew, 13f);
+                    using (GraphicsPath tp = DrawUtil.RoundRect(tagR, 6.5f))
+                    using (SolidBrush tbg = new SolidBrush(Color.FromArgb(214, 244, 232))) g.FillPath(tbg, tp);
+                    using (StringFormat tfm = new StringFormat())
+                    {
+                        tfm.Alignment = StringAlignment.Center;
+                        tfm.LineAlignment = StringAlignment.Center;
+                        using (SolidBrush tfg = new SolidBrush(Color.FromArgb(15, 100, 96)))
+                            g.DrawString(engTag, ef, tfg, tagR, tfm);
+                    }
+                    titleW = CardW - x - ew - 14f;
+                }
+            }
             using (Font tf = new Font("Microsoft YaHei UI", 8.3f, FontStyle.Bold, GraphicsUnit.Point))
             using (SolidBrush tb = new SolidBrush(Color.FromArgb(15, 100, 96)))
             using (StringFormat tsf = new StringFormat())
             {
                 tsf.FormatFlags = StringFormatFlags.NoWrap;
                 tsf.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(title, tf, tb, new RectangleF(x, 3f, CardW - x - 8f, 16f), tsf);
+                g.DrawString(title, tf, tb, new RectangleF(x, 3f, titleW, 16f), tsf);
             }
             using (Font bf = new Font("Microsoft YaHei UI", 7.3f, FontStyle.Regular, GraphicsUnit.Point))
             using (SolidBrush txt = new SolidBrush(Color.FromArgb(30, 58, 62)))
@@ -873,6 +997,17 @@ namespace Qwen4Widget
                     Color cpuCol = s.CpuUtil >= Settings.CpuWarnPct ? Color.FromArgb(180, 95, 5) : Color.FromArgb(30, 58, 62);
                     using (SolidBrush cb = new SolidBrush(cpuCol))
                         g.DrawString("CPU " + s.CpuUtil.ToString("0") + "% · 模型 " + (s.ModelRam / 1073741824.0).ToString("0.0") + " GB", bf, cb, x, y);
+                    // 最后一行（小字）：这一轮指标来自哪家引擎的监控器 + 当前加载的模型 id
+                    using (Font df = new Font("Microsoft YaHei UI", 6.2f, FontStyle.Regular, GraphicsUnit.Point))
+                    using (SolidBrush dsb = new SolidBrush(Color.FromArgb(105, 130, 132)))
+                    using (StringFormat dsf = new StringFormat())
+                    {
+                        dsf.FormatFlags = StringFormatFlags.NoWrap;
+                        dsf.Trimming = StringTrimming.EllipsisCharacter;
+                        string srcLine = "监控 " + s.DataSource;
+                        if (!string.IsNullOrEmpty(s.ModelId)) srcLine += " · " + s.ModelId;
+                        g.DrawString(srcLine, df, dsb, new RectangleF(x, 86f, CardW - x - 8f, 12f), dsf);
+                    }
                 }
                 else
                 {
