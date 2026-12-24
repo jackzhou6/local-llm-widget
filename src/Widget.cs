@@ -55,7 +55,7 @@ namespace Qwen4Widget
 
         public WidgetForm()
         {
-            Text = "Qwen4 本地助手";
+            Text = "本地模型悬浮控制球";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -151,7 +151,7 @@ namespace Qwen4Widget
                 trayIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 tray = new NotifyIcon();
                 tray.Icon = trayIcon;
-                tray.Text = "Qwen4 本地模型";
+                tray.Text = "本地模型悬浮控制球";
                 tray.Visible = true;
                 tray.MouseDoubleClick += delegate { HandlePrimaryClick(); };
             }
@@ -201,11 +201,11 @@ namespace Qwen4Widget
             miSettings.DropDownItems.Add(miIdle);
 
             miSettings.DropDownItems.Add(new ToolStripSeparator());
-            ToolStripMenuItem miAuto = new ToolStripMenuItem("开机自动启动悬浮球");
+            ToolStripMenuItem miAuto = new ToolStripMenuItem("开机自动启动控制球");
             miAuto.Click += delegate { ToggleStartup(); };
             miSettings.DropDownItems.Add(miAuto);
 
-            ToolStripMenuItem miExit = new ToolStripMenuItem("退出悬浮球");
+            ToolStripMenuItem miExit = new ToolStripMenuItem("退出控制球");
             miExit.Click += delegate { ExitApp(); };
 
             m.Items.Add(miHarness);
@@ -239,7 +239,7 @@ namespace Qwen4Widget
 
         private static string StartupShortcutPath()
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Qwen4 悬浮球.lnk");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "本地模型悬浮控制球.lnk");
         }
 
         private void ToggleStartup()
@@ -354,10 +354,10 @@ namespace Qwen4Widget
                 if (tray != null)
                 {
                     string shortT;
-                    if (st == "off") shortT = "Qwen4 未运行 · 单击启动";
-                    else if (st == "busy") shortT = "Qwen4 正在生成" + (poller.Snap.TokS > 0 ? " " + poller.Snap.TokS.ToString("0") + " t/s" : "");
-                    else if (reminderActive) shortT = "Qwen4 空闲 " + reminderMinutes + " 分钟 · 可关闭释放内存";
-                    else shortT = "Qwen4 空闲 · 内存 " + RamPct().ToString("0") + "% · 模型 " + (poller.Snap.ModelRam / 1073741824.0).ToString("0.0") + "G";
+                    if (st == "off") shortT = "控制球 · 未运行 · 单击启动";
+                    else if (st == "busy") shortT = "控制球 · 正在生成" + (poller.Snap.TokS > 0 ? " " + poller.Snap.TokS.ToString("0") + " t/s" : "");
+                    else if (reminderActive) shortT = "控制球 · 空闲 " + reminderMinutes + " 分钟 · 可关闭释放内存";
+                    else shortT = "控制球 · 空闲 · 内存 " + RamPct().ToString("0") + "% · 模型 " + (poller.Snap.ModelRam / 1073741824.0).ToString("0.0") + "G";
                     if (shortT.Length > 62) shortT = shortT.Substring(0, 62);
                     try { tray.Text = shortT; } catch { }
                 }
@@ -876,7 +876,7 @@ namespace Qwen4Widget
                 }
                 else
                 {
-                    g.DrawString("单击悬浮球启动模型服务", bf, txt, x, y);
+                    g.DrawString("单击控制球启动模型服务", bf, txt, x, y);
                 }
             }
         }
