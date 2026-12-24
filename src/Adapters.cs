@@ -175,6 +175,9 @@ namespace Qwen4Widget
             if (h == null || !Regex.IsMatch(h, "\"status\"\\s*:\\s*\"ok\"")) return false;
             s.Online = true;
             s.Loaded = Regex.IsMatch(h, "\"loaded\"\\s*:\\s*true");
+            // 引擎监控器自报：当前加载的模型 id（如 qwen4-35b-a3b-ud-iq4_xs）
+            Match mm = Regex.Match(h, "\"model\"\\s*:\\s*\"([^\"]+)\"");
+            if (mm.Success) s.ModelId = mm.Groups[1].Value;
             string st = J.Get(baseUrl + "/status", 700);
             s.Busy = Regex.IsMatch(st ?? "", "\"busy\"\\s*:\\s*true");
             s.Queued = (int)J.Long(st, "\"queued\"\\s*:\\s*(\\d+)");
@@ -222,21 +225,30 @@ namespace Qwen4Widget
             string ps = J.Get(baseUrl + "/api/ps", 900);
             if (ps == null)
             {
-                // /api/ps 不可用：退一步用 /api/version 探活
+                // /api/ps 不可用（老版本 / 被占用）：退一步用 /api/version 探活
                 string v = J.Get(baseUrl + "/api/version", 600);
                 if (v == null) return false;
                 s.Online = true;
+                s.Loaded = true; // 老版本拿不到已加载列表，只能当“在线且已加载”
                 return true;
             }
             s.Online = true;
-            // models:[{ "name":"...", "size": 123456789, ... }]
-            long total = 0;
+            // models:[{ "name":"qwen3:8b", "size": 123456789, "size_vram": 123456789, ... }]
+            long total = 0, vram = 0;
             foreach (Match m in Regex.Matches(ps, "\"size\"\\s*:\\s*(\\d+)"))
             {
                 long v;
                 if (long.TryParse(m.Groups[1].Value, out v)) total += v;
             }
+            foreach (Match m in Regex.Matches(ps, "\"size_vram\"\\s*:\\s*(\\d+)"))
+            {
+                long v;
+                if (long.TryParse(m.Groups[1].Value, out v)) vram += v;
+            }
             s.ModelRam = total;
+            s.ModelVram = vram;
+            Match nm = Regex.Match(ps, "\"name\"\\s*:\\s*\"([^\"]+)\"");
+            if (nm.Success) s.ModelId = nm.Groups[1].Value;
             s.Loaded = ps.IndexOf("\"name\"", StringComparison.Ordinal) >= 0;
             s.LiveState = s.Loaded ? "idle" : "none";
             // Ollama 没有 busy / token 速率接口：只显示在线 / 已加载 / 内存
@@ -264,6 +276,14 @@ namespace Qwen4Widget
             if (h == null || !Regex.IsMatch(h, "\"status\"\\s*:\\s*\"ok\"")) return false;
             s.Online = true;
             s.Loaded = true;
+
+            // llama.cpp 的 /v1/models 里带当前加载的模型 id
+            string vm = J.Get(baseUrl + "/v1/models", 500);
+            if (vm != null)
+            {
+                Match mm = Regex.Match(vm, "\"id\"\\s*:\\s*\"([^\"]+)\"");
+                if (mm.Success) s.ModelId = mm.Groups[1].Value;
+            }
 
             int busySlots = 0, totalSlots = 0;
             string slots = J.Get(baseUrl + "/slots", 700);
@@ -317,11 +337,12 @@ namespace Qwen4Widget
             string m = J.Get(baseUrl + "/v1/models", 800);
             if (m == null) return false;
             s.Online = true;
-            // {"data":[{"id":"xxx",...}]}：有模型 id 视为已加载；空数组视为未加载
-            int ids = Regex.Matches(m, "\"id\"\\s*:\\s*\"([^\"]+)\"").Count;
-            s.Loaded = ids > 0;
+            // {"data":[{"id":"xxx",...}]}：有模型 id 视为已加载；空数组视为空闲（未加载）
+            MatchCollection ids2 = Regex.Matches(m, "\"id\"\\s*:\\s*\"([^\"]+)\"");
+            s.Loaded = ids2.Count > 0;
+            if (s.Loaded) s.ModelId = ids2[0].Groups[1].Value;
             s.Busy = false;
-            s.LiveState = ids > 0 ? "idle" : "none";
+            s.LiveState = ids2.Count > 0 ? "idle" : "none";
             return true;
         }
     }
@@ -350,10 +371,11 @@ namespace Qwen4Widget
             return null;
         }
 
-        public static IBackendAdapter Detect()
+        // configuredBaseUrl：当前模型配置里 hand-written 的 baseUrl（空 = 没写，才去扫常见端口）
+        public static IBackendAdapter Detect(string configuredBaseUrl)
         {
             // 1) 用户显式写了 baseUrl：只在那个地址上识别
-            if (!string.IsNullOrEmpty((Settings.BaseUrl ?? "").Trim()))
+            if (!string.IsNullOrEmpty((configuredBaseUrl ?? "").Trim()))
             {
                 string b = DetectAt(Paths.BaseUrl);
                 return b == null ? null : BackendCatalog.Create(b, Paths.BaseUrl);
@@ -446,7 +468,7 @@ namespace Qwen4Widget
         private static long gpuUsed = 0, gpuTotal = 0;
         private static readonly object gpuLock = new object();
 
-        public static void ReadGpu(Snapshot s)
+        public static bool ReadGpu(Snapshot s)
         {
             try
             {
@@ -467,7 +489,9 @@ namespace Qwen4Widget
                 s.GpuTemp = gpuTemp;
                 s.GpuUsed = gpuUsed;
                 s.GpuTotal = gpuTotal;
+                return true;
             }
+            return false;   // 没取到：保留引擎监控器自报的数值
         }
 
         private static bool QueryGpu()
@@ -567,15 +591,19 @@ namespace Qwen4Widget
         {
             IBackendAdapter cur = null;
             string curKey = "";
+            lastDetectAt = DateTime.MinValue;
+            lastBusyAt = DateTime.MinValue;
             while (!stop.WaitOne(0))
             {
                 Snapshot s = new Snapshot();
                 try
                 {
-                    string b = BackendCatalog.Normalize(Settings.Backend);
-                    string baseUrl = Paths.BaseUrl;
-                    string key = b + "|" + baseUrl;
-                    if (cur != null && key != curKey) cur = null;
+                    // M4：每次都看当前选中的是哪套模型配置（菜单里切换后 1 秒内生效）
+                    EngineProfile p = Settings.ActiveProfile;
+                    string b = BackendCatalog.Normalize(p.Backend);
+                    string baseUrl = Paths.BaseUrlFor(p);
+                    string key = p.Name + "|" + b + "|" + baseUrl;
+                    if (cur != null && key != curKey) { cur = null; lastBusyAt = DateTime.MinValue; lastDetectAt = DateTime.MinValue; }
                     curKey = key;
 
                     if (b != "auto")
@@ -585,11 +613,17 @@ namespace Qwen4Widget
                     else if (cur == null && (DateTime.Now - lastDetectAt).TotalMilliseconds > 2500)
                     {
                         lastDetectAt = DateTime.Now;
-                        cur = BackendDetector.Detect();
+                        cur = BackendDetector.Detect(p.BaseUrl);
                     }
 
                     bool online = false;
                     if (cur != null) online = cur.Poll(s);
+                    // 界面用的文本：当前配置写了就用写的，没写用引擎默认（离线时也要有）
+                    PageKeyword = !string.IsNullOrEmpty((p.PageTitleKeyword ?? "").Trim()) ? p.PageTitleKeyword.Trim()
+                                : (online && cur != null ? cur.DefaultPageKeyword : BackendCatalog.DefaultPageKeyword(p.Backend));
+                    ModelTitle = !string.IsNullOrEmpty((p.ModelName ?? "").Trim()) ? p.ModelName.Trim()
+                                : (online && cur != null ? cur.DefaultModelName : BackendCatalog.DefaultModelName(p.Backend));
+
                     if (!online)
                     {
                         if (b == "auto") cur = null;
@@ -600,15 +634,14 @@ namespace Qwen4Widget
                     {
                         ActiveBackend = cur.Id;
 
-                        // M3：内存 / CPU 走 Windows API；GPU 走 nvidia-smi（失败则保留引擎自报的数值兜底）
+                        // M3：内存 / CPU 走 Windows API；GPU 走 nvidia-smi（失败则保留引擎监控器自报的数值兜底）
                         SystemMetrics.ReadRam(s);
                         SystemMetrics.ReadCpu(s);
-                        SystemMetrics.ReadGpu(s);
+                        bool smi = SystemMetrics.ReadGpu(s);
 
-                        // 模型内存：引擎自报优先（Ollama /api/ps），否则按进程工作集
-                        string pn = (Settings.ProcessName ?? "").Trim();
+                        // 模型内存：引擎自报优先（Ollama /api/ps），否则按进程工作集（processName 按当前配置）
+                        string pn = Paths.ProcessNameFor(p);
                         if (pn.Length == 0) pn = cur.DefaultProcess;
-                        if (pn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) pn = pn.Substring(0, pn.Length - 4);
                         if (s.ModelRam <= 0) s.ModelRam = ProcessRam(pn);
                         if (s.ModelRam <= 0 && s.ArenaMib > 0) s.ModelRam = s.ArenaMib * 1024L * 1024L;
 
@@ -618,15 +651,19 @@ namespace Qwen4Widget
                         try
                         {
                             // logPath 没写时按“当前实际识别到的后端”取默认日志（auto 模式下也能对）
-                            string lp = Paths.Resolve(Settings.LogPath, BackendCatalog.DefaultLogPath(cur.Id));
+                            string lp = Paths.Resolve(p.LogPath, BackendCatalog.DefaultLogPath(cur.Id));
                             if (!string.IsNullOrEmpty(lp) && File.Exists(lp)) logAt = File.GetLastWriteTime(lp);
                         }
                         catch { }
                         s.LastActivity = logAt > lastBusyAt ? logAt : lastBusyAt;
 
-                        // 供界面使用的可配置文本（widget.ini 写了就用写的，没写用后端默认）
-                        PageKeyword = !string.IsNullOrEmpty(Settings.PageTitleKeyword) ? Settings.PageTitleKeyword : cur.DefaultPageKeyword;
-                        ModelTitle = !string.IsNullOrEmpty(Settings.ModelName) ? Settings.ModelName : cur.DefaultModelName;
+                        // M4：标注这一轮指标来自哪家监控器 —— 悬停卡最后一行显示
+                        s.EngineName = cur.DisplayName;
+                        string src = cur.DisplayName + "监控";
+                        if (smi) src += " · nvidia-smi";
+                        else if (s.GpuTemp > 0 || s.GpuTotal > 0) src += " · 引擎温度";
+                        else src += " · Windows";
+                        s.DataSource = src;
                     }
                 }
                 catch { }
@@ -635,5 +672,306 @@ namespace Qwen4Widget
                 stop.WaitOne(1000);
             }
         }
+    }
+
+    // ================= M4：多引擎管理 —— 扫描本机已安装的引擎（Ollama / llama.cpp / LM Studio / Strata） =================
+    public static class EngineDetector
+    {
+        private static string FindOnPath(string exeName)
+        {
+            try
+            {
+                string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+                foreach (string d in path.Split(';'))
+                {
+                    string dd = d.Trim().Trim('"');
+                    if (dd.Length == 0) continue;
+                    try { string f = Path.Combine(dd, exeName); if (File.Exists(f)) return f; } catch { }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string FindOllamaExe()
+        {
+            try
+            {
+                string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Ollama\ollama.exe");
+                if (File.Exists(local)) return local;
+                string pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Ollama\ollama.exe");
+                if (File.Exists(pf)) return pf;
+            }
+            catch { }
+            return FindOnPath("ollama.exe");
+        }
+
+        private static string FindLlamaCppExe()
+        {
+            return FindOnPath("llama-server.exe");
+        }
+
+        private static string FindLmsExe()
+        {
+            try
+            {
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string a = Path.Combine(home, @".lmstudio\bin\lms.exe");
+                if (File.Exists(a)) return a;
+                string b = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"LM-Studio\lms.exe");
+                if (File.Exists(b)) return b;
+                string c = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"LM-Studio\LM Studio.exe");
+                if (File.Exists(c)) return c;
+            }
+            catch { }
+            return FindOnPath("lms.exe");
+        }
+
+        // Ollama 本机已下载的模型（扫 manifests 目录：纯文件系统操作，不启动进程、不联网）
+        public static List<string> ListOllamaModels()
+        {
+            List<string> list = new List<string>();
+            try
+            {
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string root = Path.Combine(home, @".ollama\models\manifests\registry.ollama.ai\library");
+                if (!Directory.Exists(root)) return list;
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    string name = Path.GetFileName(dir);
+                    foreach (string f in Directory.GetFiles(dir))
+                    {
+                        string tag = Path.GetFileName(f);
+                        if (tag.StartsWith(".")) continue;
+                        string full = (tag == "latest") ? name : name + ":" + tag;
+                        if (!list.Contains(full)) list.Add(full);
+                    }
+                }
+            }
+            catch { }
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        // 扫描本机已安装、但还没写进 widget.ini 的引擎 / 模型，返回可直接添加的候选配置
+        public static List<EngineProfile> DetectNew()
+        {
+            List<EngineProfile> found = new List<EngineProfile>();
+            HashSet<string> have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (EngineProfile p in Settings.Profiles)
+                have.Add(BackendCatalog.Normalize(p.Backend) + "|" + (p.LoadModel ?? "").Trim().ToLowerInvariant());
+
+            // ---- Ollama：每个已下载模型一条配置（loading 时会自动 ollama serve + 预热该模型）----
+            string ollama = FindOllamaExe();
+            if (ollama.Length > 0)
+            {
+                List<string> models = ListOllamaModels();
+                if (models.Count == 0)
+                {
+                    if (have.Add("ollama|"))
+                    {
+                        EngineProfile p = new EngineProfile();
+                        p.Name = "Ollama（本机）";
+                        p.Backend = "ollama";
+                        p.ModelName = "Ollama 本地模型";
+                        p.StartCommand = "\"" + ollama + "\" serve";
+                        found.Add(p);
+                    }
+                }
+                else
+                {
+                    foreach (string m in models)
+                    {
+                        if (!have.Add("ollama|" + m.ToLowerInvariant())) continue;
+                        EngineProfile p = new EngineProfile();
+                        p.Name = "Ollama · " + m;
+                        p.Backend = "ollama";
+                        p.LoadModel = m;
+                        p.ModelName = "Ollama · " + m;
+                        p.StartCommand = "\"" + ollama + "\" serve";
+                        found.Add(p);
+                    }
+                }
+            }
+
+            // ---- llama.cpp server：有 llama-server.exe 就给个配置（启动命令要带模型路径，留给用户在 ini 里补）----
+            string llama = FindLlamaCppExe();
+            if (llama.Length > 0 && have.Add("llamacpp|"))
+            {
+                EngineProfile p = new EngineProfile();
+                p.Name = "llama.cpp（本机）";
+                p.Backend = "llamacpp";
+                p.ModelName = "llama.cpp 本地模型";
+                found.Add(p);
+            }
+
+            // ---- LM Studio：有 lms.exe 就能 lms server start ----
+            string lms = FindLmsExe();
+            if (lms.Length > 0 && have.Add("lmstudio|"))
+            {
+                EngineProfile p = new EngineProfile();
+                p.Name = "LM Studio（本机）";
+                p.Backend = "lmstudio";
+                p.ModelName = "LM Studio 本地模型";
+                if (lms.EndsWith("lms.exe", StringComparison.OrdinalIgnoreCase)) p.StartCommand = "\"" + lms + "\" server start";
+                found.Add(p);
+            }
+
+            // ---- Strata：安装根目录 engine\*\strata.exe ----
+            try
+            {
+                string eng = Path.Combine(Paths.Root, "engine");
+                bool hasStrata = false;
+                if (Directory.Exists(eng))
+                {
+                    if (File.Exists(Path.Combine(eng, "strata.exe"))) hasStrata = true;
+                    else
+                    {
+                        foreach (string d in Directory.GetDirectories(eng))
+                        {
+                            try { if (File.Exists(Path.Combine(d, "strata.exe"))) { hasStrata = true; break; } } catch { }
+                        }
+                    }
+                }
+                if (hasStrata && have.Add("strata|"))
+                {
+                    EngineProfile p = new EngineProfile();
+                    p.Name = "Strata（本机）";
+                    p.Backend = "strata";
+                    p.ModelName = "Qwen4-35B-A3B 本地模型";
+                    found.Add(p);
+                }
+            }
+            catch { }
+
+            return found;
+        }
+    }
+
+    // ================= M4：引擎启停（脚本 / 命令行 / Ollama HTTP 预热与卸载） =================
+    public static class EngineHub
+    {
+        private static void RunHidden(string cmdArgs)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", cmdArgs);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            psi.WorkingDirectory = Paths.Root;
+            Process.Start(psi);
+        }
+
+        private static string EscapeJson(string s)
+        {
+            return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+        }
+
+        public static string PostJson(string url, string body, int timeoutMs)
+        {
+            try
+            {
+                byte[] data = Encoding.UTF8.GetBytes(body);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Proxy = null;
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.KeepAlive = false;
+                using (Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    return sr.ReadToEnd();
+            }
+            catch { return null; }
+        }
+
+        // 启动：① 配置了脚本 → 跑脚本；② 配置了 startCommand → 隐藏执行；③ 后端是 Ollama 且本机能找到 ollama.exe → ollama serve
+        // 返回 false = 这套配置没有任何可用的启动方式（需要用户在 widget.ini 里补 startScript / startCommand）
+        public static bool Start(EngineProfile p)
+        {
+            if (p == null) return false;
+            try
+            {
+                string b = BackendCatalog.Normalize(p.Backend);
+                string sc = Paths.StartCmdFor(p);
+                if (sc.Length > 0 && File.Exists(sc))
+                {
+                    RunHidden("start \"\" /min \"" + sc + "\"");
+                }
+                else if (!string.IsNullOrEmpty((p.StartCommand ?? "").Trim()))
+                {
+                    RunHidden(p.StartCommand);
+                }
+                else if (b == "ollama")
+                {
+                    string exe = EngineDetector.FindOllamaExe();
+                    if (exe.Length == 0) return false;
+                    RunHidden("\"" + exe + "\" serve");
+                }
+                else return false;
+
+                // Ollama：服务起来后把 loadModel 指定的模型预热进内存（保持 24h）；之后 /api/ps 就能看到它
+                if (b == "ollama" && !string.IsNullOrEmpty((p.LoadModel ?? "").Trim()))
+                    PreloadOllamaAsync(Paths.BaseUrlFor(p), p.LoadModel.Trim());
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // 关闭：① 脚本；② stopCommand；③ Ollama → 调 /api/generate keep_alive:0 把模型从内存卸载（Ollama 服务本身保留）
+        public static bool Stop(EngineProfile p, string currentModelId)
+        {
+            if (p == null) return false;
+            try
+            {
+                string b = BackendCatalog.Normalize(p.Backend);
+                string sc = Paths.StopCmdFor(p);
+                if (sc.Length > 0 && File.Exists(sc))
+                {
+                    RunHidden("\"\"" + sc + "\"\"");
+                    return true;
+                }
+                if (!string.IsNullOrEmpty((p.StopCommand ?? "").Trim()))
+                {
+                    RunHidden(p.StopCommand);
+                    return true;
+                }
+                if (b == "ollama")
+                {
+                    string model = !string.IsNullOrEmpty(currentModelId) ? currentModelId : (p.LoadModel ?? "").Trim();
+                    if (model.Length == 0) return false;
+                    string url = Paths.BaseUrlFor(p) + "/api/generate";
+                    string body = "{\"model\":\"" + EscapeJson(model) + "\",\"prompt\":\"\",\"keep_alive\":0}";
+                    ThreadPool.QueueUserWorkItem(delegate { PostJson(url, body, 8000); });
+                    return true;
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+
+        // 后台预热 Ollama 模型：等 /api/version 通（最多 20 秒）→ POST /api/generate（空 prompt，只加载不生成）
+        private static void PreloadOllamaAsync(string baseUrl, string model)
+        {
+            if (string.IsNullOrEmpty(model)) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    for (int i = 0; i < 40; i++)
+                    {
+                        if (!stopPreload && J.Get(baseUrl + "/api/version", 500) != null) break;
+                        Thread.Sleep(500);
+                    }
+                    string body = "{\"model\":\"" + EscapeJson(model) + "\",\"prompt\":\"\",\"keep_alive\":\"24h\"}";
+                    PostJson(baseUrl + "/api/generate", body, 180000);
+                }
+                catch { }
+            });
+        }
+
+        private static volatile bool stopPreload = false;
+        public static void CancelPreload() { stopPreload = true; }
     }
 }
