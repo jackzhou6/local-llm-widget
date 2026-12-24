@@ -215,7 +215,7 @@ namespace Qwen4Widget
         public static string Resolve(string configured, string fallbackRel)
         {
             string e = Expand(configured);
-            if (e.Length == 0) e = fallbackRel;
+            if (e.Length == 0) e = Expand(fallbackRel);
             if (e.Length == 0) return "";
             if (!Path.IsPathRooted(e)) e = Path.Combine(Root, e);
             return e;
