@@ -1,0 +1,10 @@
+# build output
+widget/*.exe
+*.pdb
+# user config & runtime
+widget.ini
+widget/*.ini
+logs/
+# temp
+*.tmp
+*.log

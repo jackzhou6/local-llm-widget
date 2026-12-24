@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1e22"/>
+      <stop offset="0.55" stop-color="#0f3a3f"/>
+      <stop offset="1" stop-color="#12484a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#34d399" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="360" rx="28" fill="url(#bg)"/>
+  <!-- 左侧：三色环 + 小猫 -->
+  <circle cx="250" cy="180" r="150" fill="url(#glow)"/>
+  <g transform="translate(250,180)">
+    <circle r="104" fill="none" stroke="#1f3b40" stroke-width="14"/>
+    <circle r="104" fill="none" stroke="#2dd4a0" stroke-width="14" stroke-linecap="round" stroke-dasharray="346.5 653.5" transform="rotate(-90)"/>
+    <circle r="104" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round" stroke-dasharray="172 828" transform="rotate(106)"/>
+    <circle r="104" fill="none" stroke="#94a3b8" stroke-width="14" stroke-linecap="round" stroke-dasharray="126 874" transform="rotate(211)"/>
+    <circle r="70" fill="#f8fafc"/>
+    <polygon points="-58,-38 -42,-78 -18,-52" fill="#f8fafc"/>
+    <polygon points="58,-38 42,-78 18,-52" fill="#f8fafc"/>
+    <polygon points="-51,-42 -42,-67 -27,-51" fill="#2dd4a0"/>
+    <polygon points="51,-42 42,-67 27,-51" fill="#2dd4a0"/>
+    <circle cx="-24" cy="-4" r="10" fill="#0f172a"/>
+    <circle cx="24" cy="-4" r="10" fill="#0f172a"/>
+    <circle cx="-20" cy="-8" r="3.5" fill="#ffffff"/>
+    <circle cx="28" cy="-8" r="3.5" fill="#ffffff"/>
+    <ellipse cx="-42" cy="18" rx="12" ry="7" fill="#fda4af"/>
+    <ellipse cx="42" cy="18" rx="12" ry="7" fill="#fda4af"/>
+    <path d="M-8 14 Q0 24 8 14" stroke="#0f172a" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M0 26 Q-12 40 -22 30 M0 26 Q12 40 22 30" stroke="#0f172a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="-58" y="66" width="116" height="30" rx="15" fill="#081a1e" stroke="#2dd4a0" stroke-opacity="0.6"/>
+    <text x="0" y="87" text-anchor="middle" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="18" font-weight="700" fill="#ffffff">模型 16.8G</text>
+  </g>
+  <text x="430" y="154" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="64" font-weight="800" fill="#ffffff">Local LLM Widget</text>
+  <text x="432" y="212" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="28" fill="#a7f3d0">本地大模型 · 桌面悬浮窗控制器</text>
+  <g font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="22" fill="#cbd5e1">
+    <text x="432" y="268">🟢 模型占用　🔵 其他占用　⚪ 空闲内存</text>
+    <text x="432" y="304">🖱 悬停看 CPU / 显存 / 温度　🌡 过热脸红流汗　🌿 空闲提醒省内存</text>
+  </g>
+</svg>

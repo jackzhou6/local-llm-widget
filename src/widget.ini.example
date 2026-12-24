@@ -1,0 +1,9 @@
+idleMinutes=3
+clickAction=harness
+x=-1
+y=-1
+ramWarnPct=93
+ramCritPct=97
+tempWarnC=80
+tempCritC=88
+cpuWarnPct=90
