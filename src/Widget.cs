@@ -506,11 +506,13 @@ namespace Qwen4Widget
         private void OpenChat()
         {
             if (!poller.Snap.Online) { StartService(); return; }
-            // 1) 用 UI Automation 在所有浏览器窗口里找标题含 Strata 的标签页（即使它不是当前激活标签也能找到），
-            //    找到就把该标签选中并把窗口提到前台，不会新开标签页/窗口
-            if (Native.FocusStrataTab("Strata")) return;
+            // 1) 用 UI Automation 在所有浏览器窗口里找标题含关键词（默认 Strata，可在 widget.ini 的 pageTitleKeyword 改）的标签页
+            //    （即使它不是当前激活标签也能找到），找到就把该标签选中并把窗口提到前台，不会新开标签页/窗口
+            string keyword = poller.PageKeyword;
+            if (string.IsNullOrEmpty(keyword)) keyword = Paths.PageTitleKeyword;
+            if (keyword.Length > 0 && Native.FocusStrataTab(keyword)) return;
             // 2) 兜底：按窗口标题找
-            IntPtr existing = Native.FindStrataBrowserWindow("Strata");
+            IntPtr existing = keyword.Length > 0 ? Native.FindStrataBrowserWindow(keyword) : IntPtr.Zero;
             if (existing != IntPtr.Zero)
             {
                 try
@@ -835,9 +837,17 @@ namespace Qwen4Widget
             if (st != "off" && (s.GpuTemp >= Settings.TempWarnC || s.CpuUtil >= Settings.CpuWarnPct)) statusLine += " · 偏热";
 
             float x = 14f;
+            // 标题：widget.ini 的 modelName，没写就用当前后端的默认名（如 Qwen4-35B-A3B 本地模型 / Ollama 本地模型）
+            string title = poller.ModelTitle;
+            if (string.IsNullOrEmpty(title)) title = Paths.ModelName;
             using (Font tf = new Font("Microsoft YaHei UI", 8.3f, FontStyle.Bold, GraphicsUnit.Point))
             using (SolidBrush tb = new SolidBrush(Color.FromArgb(15, 100, 96)))
-                g.DrawString("Qwen4-35B-A3B 本地模型", tf, tb, x, 3f);
+            using (StringFormat tsf = new StringFormat())
+            {
+                tsf.FormatFlags = StringFormatFlags.NoWrap;
+                tsf.Trimming = StringTrimming.EllipsisCharacter;
+                g.DrawString(title, tf, tb, new RectangleF(x, 3f, CardW - x - 8f, 16f), tsf);
+            }
             using (Font bf = new Font("Microsoft YaHei UI", 7.3f, FontStyle.Regular, GraphicsUnit.Point))
             using (SolidBrush txt = new SolidBrush(Color.FromArgb(30, 58, 62)))
             {
