@@ -851,9 +851,11 @@ namespace Qwen4Widget
     // ================= M4：引擎启停（脚本 / 命令行 / Ollama HTTP 预热与卸载） =================
     public static class EngineHub
     {
-        private static void RunHidden(string cmdArgs)
+        // 无窗口执行一条命令行：必须带 /c，否则 cmd.exe 会当成交互式 shell 卡住不执行；
+        // 外层再包一层引号，命令行里第一个词本身带引号（如 "C:\...\app.exe" serve）时也能正确解析
+        private static void RunHidden(string cmdLine)
         {
-            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", cmdArgs);
+            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"" + cmdLine + "\"");
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WindowStyle = ProcessWindowStyle.Hidden;
@@ -929,7 +931,7 @@ namespace Qwen4Widget
                 string sc = Paths.StopCmdFor(p);
                 if (sc.Length > 0 && File.Exists(sc))
                 {
-                    RunHidden("\"\"" + sc + "\"\"");
+                    RunHidden("\"" + sc + "\"");
                     return true;
                 }
                 if (!string.IsNullOrEmpty((p.StopCommand ?? "").Trim()))
