@@ -1,28 +1,11 @@
 # 本地模型悬浮控制球 配置示例（复制到 widget\widget.ini 后按需修改；改完重启生效）
 # 所有键都可以不写，不写 = 使用默认值（默认值即下面的取值）
 
-# ---------- M1：后端与路径（换模型只改这里，不用改代码）----------
-# 后端类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai
-#   auto     = 自动识别（先看 baseUrl，没写就依次探测 8080 / 11434 / 1234 / 8000）
-#   openai   = 任意 OpenAI 兼容服务（GET /v1/models 探活）
-backend=auto
-# 服务地址；留空 = 按后端默认（strata/llamacpp 8080、ollama 11434、lmstudio 1234、vllm/openai 8000）
-baseUrl=
-# 模型进程名（统计模型占用内存）；留空 = 按后端默认（strata / ollama / llama-server / LM Studio / python）
-processName=
-# 启动 / 关闭脚本；留空 = 安装根目录下的 start_qwen4.cmd / stop_qwen4.cmd。支持相对路径和 %LOCALAPPDATA% 这类环境变量
-startScript=
-stopScript=
-# 引擎日志（用来判断“最后一次调用时间”）；留空 = 按后端默认（strata: logs\serve_engine.log；ollama: %LOCALAPPDATA%\Ollama\server.log）
-logPath=
-# 浏览器聊天页的标签关键词（复用已打开的标签，不重复开新页）；留空 = 按后端默认（Strata / Ollama / llama.cpp / LM Studio / vLLM）
-pageTitleKeyword=
-# 左键“打开 DeepSeek Harness”指向的程序；留空 = %LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe
-launcherExe=
-# 悬停卡标题显示的模型名；留空 = 按后端默认（如 Qwen4-35B-A3B 本地模型）
-modelName=
-
-# ---------- 日常行为 ----------
+# ================= 顶层：全局设置 =================
+# 当前选中的模型配置名（对应下面某个 [model:名字]）；菜单「模型」里切换会自动改这里
+activeModel=默认
+# 启动控制球时，若当前模型没在运行，自动拉起它（1 = 自动，0 = 手动点一下才启动）
+autoStart=0
 # 连续多少分钟没被调用触发空闲提醒；0 = 不提醒
 idleMinutes=3
 # 左键单击打开什么：harness = DeepSeek Harness（启动器）；web = 浏览器聊天页
@@ -30,10 +13,69 @@ clickAction=harness
 # 悬浮球位置（-1 = 默认右下角；拖动后自动保存）
 x=-1
 y=-1
-
-# ---------- 告警阈值 ----------
+# 告警阈值
 ramWarnPct=93
 ramCritPct=97
 tempWarnC=80
 tempCritC=88
 cpuWarnPct=90
+
+# ================= 模型配置：每个 [model:名字] 是一套引擎 / 一个模型 =================
+# 菜单「模型」里列出的就是这些段；点一下就切换成它（离线会自动启动它）。
+# 同一台电脑装了多个引擎（Strata、Ollama、llama.cpp、LM Studio…）就写多段，控制球轮流管它们。
+#
+# 每段可用键（全部可省，省的按 backend 默认值）：
+#   backend           引擎类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai
+#   baseUrl           服务地址；留空 = 按后端默认端口（strata 8080 / ollama 11434 / lmstudio 1234 / vllm 8000）
+#                     backend=auto 且 baseUrl 留空 → 依次探测 8080 → 11434 → 1234 → 8000
+#   processName       引擎进程名，用来统计“模型占用内存”；留空 = 按后端默认（strata / ollama / llama-server / LM Studio / python）
+#   startScript       启动脚本（相对安装根目录或绝对路径）；留空 = 默认配置回退 start_qwen4.cmd（strata/auto）
+#   stopScript        关闭脚本；同上（默认配置回退 stop_qwen4.cmd）
+#   startCommand      没有脚本的引擎直接跑的隐藏命令（cmd /c，无窗口），例如 "C:\...\ollama.exe" serve
+#   stopCommand       直接跑的关闭命令
+#   loadModel         该引擎里要加载的模型 id（Ollama 的 name:tag）。Ollama 启动时会自动 POST /api/generate 预热它，
+#                     关闭时 POST keep_alive=0 把它从内存卸载（Ollama 服务本身保留）
+#   logPath           引擎日志路径（判断“最后一次调用时间”）；留空 = 按后端默认
+#   pageTitleKeyword  浏览器聊天页标签关键词（复用已打开的标签，不重复开新页）；留空 = 按后端默认
+#   launcherExe       左键“打开 DeepSeek Harness”指向的程序；留空 = %LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe
+#   modelName         悬停卡标题显示的模型名；留空 = 按后端默认
+
+[model:默认]
+# 默认这套：Qwen4-35B-A3B（Strata 引擎，Control HTTP 网关 127.0.0.1:8080）
+backend=auto
+baseUrl=
+processName=
+startScript=
+stopScript=
+startCommand=
+stopCommand=
+loadModel=
+logPath=
+pageTitleKeyword=
+launcherExe=
+modelName=
+
+# ---- 示例：同一台电脑上的 Ollama（每个已下载模型都可以单独写成一段；菜单「模型 ▸」也会自动扫描出它们） ----
+# [model:Ollama · qwen3:8b]
+# backend=ollama
+# baseUrl=
+# processName=ollama
+# startCommand="%LOCALAPPDATA%\Programs\Ollama\ollama.exe" serve
+# loadModel=qwen3:8b
+# modelName=Ollama · qwen3:8b
+# pageTitleKeyword=Ollama
+
+# ---- 示例：llama.cpp server（启动命令要带模型路径） ----
+# [model:llama.cpp · Qwen4]
+# backend=llamacpp
+# baseUrl=http://127.0.0.1:8080
+# processName=llama-server
+# startCommand="C:\llama.cpp\llama-server.exe" -m "D:\models\qwen4.gguf" --port 8080
+# modelName=llama.cpp · Qwen4
+# pageTitleKeyword=llama.cpp
+
+# ---- 示例：LM Studio（有 lms.exe 时菜单会自动发现） ----
+# [model:LM Studio（本机）]
+# backend=lmstudio
+# startCommand="%USERPROFILE%\.lmstudio\bin\lms.exe" server start
+# modelName=LM Studio 本地模型
