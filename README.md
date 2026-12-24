@@ -1,0 +1,177 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="Local LLM Widget banner" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white" alt="platform">
+  <img src="https://img.shields.io/badge/.NET%20Framework-4.x-512BD4" alt=".NET Framework 4.x">
+  <img src="https://img.shields.io/badge/single--file-C%23%20WinForms-239120?logo=csharp&logoColor=white" alt="C# WinForms">
+  <img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT">
+  <img src="https://img.shields.io/badge/PRs-welcome-ff69b4" alt="PRs welcome">
+</p>
+
+<h1 align="center">🐱 Local LLM Widget · 本地模型桌面悬浮球</h1>
+<p align="center">
+  一个永远是 <b>106×106</b> 的卡通小猫悬浮球，替你盯着本地大模型服务：<br>
+  <b>三色内存环 · 过热脸红流汗 · 空闲提醒省内存 · 一键启动 / 关闭 / 打开对话</b>
+</p>
+
+---
+
+## ✨ 它是什么
+
+跑本地大模型（Qwen4-35B-A3B 这类）时，服务常驻后台一占就是十几 GB 内存，却经常忘了关；显存、温度、CPU 占用也看不见。
+这个悬浮球常驻屏幕右下角，像个小宠物一样把这些事都管起来——**只用一只 106×106 的小球 + 一张悬停卡 + 一颗小气泡**，不占地方、不撑大界面。
+
+> 目前默认内置的是 **Strata（Qwen4-35B-A3B / Control HTTP 网关）** 适配，功能已实测可用；通用化路线见 [Roadmap](#-roadmap通用型本地模型控制器)。
+
+<p align="center">
+  <img src="assets/ring.svg" alt="三色内存环示意" width="90%">
+</p>
+
+## 🎁 功能特性
+
+| 功能 | 说明 |
+|---|---|
+| 🧠 **三色内存环** | 外圈按系统内存切三段：🟢 薄荷绿=模型占用（`strata.exe` 工作集）、🔵 天蓝=其他占用（已用−模型）、⚪ 淡灰蓝=空闲；从正上方顺时针排布，段间留 3° 空隙 |
+| 🔄 **胶囊轮换** | 球底胶囊每 3.2 秒轮换一项，一次只显示一个不拥挤：`已用 25.2G` → `已用 79%` → `模型 16.8G` → `其他 9.6G` → `空闲 5.2G`；生成时显示 `72t/s`；离线显示 `未开` |
+| 🖱 **悬停信息卡** | 鼠标移上去，球左侧滑出奶油卡通风小卡片（不遮挡、不用系统 ToolTip）：状态+空闲时长、系统内存、显存/温度/利用率、CPU/模型内存；超阈值的那一行文字变橙/红 |
+| 🌡 **过热告警** | GPU ≥ 80°C 或 CPU ≥ 90% → 外圈光晕变橙、**小猫脸蒙红晕 + 右脸滴汗**、卡片显示「偏热」；GPU ≥ 88°C 更红。内存 ≥ 93% / 97% → 环里空闲段变橙/红。阈值都可在 `widget.ini` 改 |
+| 🌿 **空闲提醒** | 连续 N 分钟（默认 3）无调用：光晕变**枯叶黄**（图标尺寸不变），球旁弹 356×120 小气泡写「已经空闲 N 分钟…要关闭它释放内存吗？」；「先留着」（10 分钟后再提）与「关闭模型」两个卡通按钮左右对称；点关闭→「正在关闭…」→「已关闭，内存已释放 ✓」→ 球变灰「未开」。拖动球时气泡跟着走 |
+| 🚀 **一键启动 / 打开** | 左键单击：在线→按设置打开 DeepSeek Harness 或浏览器聊天页；离线→后台启动模型，等上线后自动打开目标。托盘双击同效 |
+| 🪟 **浏览器标签复用** | 用 UI Automation 枚举 Edge/Chrome 的全部标签页，按标题找 `Strata` 标签并**选中切回**（即使当前停在别的标签也不会新开页） |
+| 🎨 **卡通 UI** | 奶油底+墨青描边+偏移阴影风格自绘悬浮球/气泡/右键菜单；吉祥物可替换成自己的图（PNG→ICO 脚本自带） |
+| 📌 **始终置顶** | 每 0.8 秒重设 `HWND_TOPMOST`，不会被别的置顶窗口（如豆包桌面端）压到后面 |
+| ⚙️ **精简右键菜单** | 一级只放常用项：打开 DeepSeek Harness / 打开聊天页 / 启动 / 关闭 / 设置 ▸ / 退出；不常用设置收进「设置」子菜单（左键行为、空闲提醒分钟数、开机自启） |
+
+## 🗂 目录结构
+
+```text
+local-llm-widget/
+├─ src/
+│  ├─ Core.cs               # 数据模型 · HTTP 轮询 · 配置 · Win32/UIA 封装
+│  ├─ Bubble.cs             # 卡通小气泡（空闲提醒 / 提示）
+│  ├─ Widget.cs             # 悬浮球窗体（绘制 · 菜单 · 提醒流程）
+│  └─ widget.ini.example    # 配置示例
+├─ scripts/
+│  └─ build.cmd             # 一键编译
+├─ assets/
+│  ├─ banner.svg
+│  └─ ring.svg
+├─ LICENSE
+└─ README.md
+```
+
+运行时的文件都放在 exe 同级/上级目录（相对路径，换盘符也能用）：
+
+```text
+<任意安装目录>/
+├─ widget/
+│  ├─ Qwen4Widget.exe          # 编译产物（内嵌卡通图标）
+│  ├─ widget.ini               # 配置（自动生成/保存）
+│  ├─ mascot_256.png           # 球内吉祥物图（可换）
+│  ├─ qwen4_mascot.ico         # exe / 快捷方式图标
+│  └─ src/…                    # 源码
+├─ start_qwen4.cmd             # 启动模型服务脚本
+├─ stop_qwen4.cmd              # 关闭模型服务脚本
+└─ logs/serve_engine.log       # 引擎日志（用于判断“最后一次调用时间”）
+```
+
+## 🚀 快速开始
+
+### 1. 编译（需要 Windows 自带的 .NET Framework 4）
+
+```bat
+:: scripts\build.cmd
+set WPF=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /codepage:65001 ^
+  /out:%~dp0..\widget\Qwen4Widget.exe /win32icon:%~dp0..\widget\qwen4_mascot.ico ^
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
+  /r:"%WPF%\UIAutomationClient.dll" /r:"%WPF%\UIAutomationTypes.dll" ^
+  %~dp0..\src\Core.cs %~dp0..\src\Bubble.cs %~dp0..\src\Widget.cs
+```
+
+> 源码里有中文，必须带 `/codepage:65001`；重编前先从托盘右键退出正在运行的悬浮球。
+
+### 2. 准备启动/关闭脚本与吉祥物
+
+- `start_qwen4.cmd`：启动本地模型（示例：`strata serve ... --kv k8v4 --vram-reserve-mib 384 --prefill 4096 --spec 3`），并把服务日志写到 `logs\serve_engine.log`
+- `stop_qwen4.cmd`：`netstat` 找 `127.0.0.1:8080` 的 LISTENING 进程 → `taskkill /PID /T /F`，再 `taskkill /IM strata.exe /F`
+- 吉祥物：`mascot_256.png`（球内图，建议透明底 256²）、`qwen4_mascot.ico`（exe 图标，多帧 BMP 帧）
+
+### 3. 配置 `widget.ini`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `idleMinutes` | `3` | 连续多少分钟没被调用触发空闲提醒；`0` = 不提醒 |
+| `clickAction` | `harness` | 左键单击打开什么：`harness` = DeepSeek Harness，`web` = 浏览器聊天页 |
+| `x` / `y` | `-1` | 悬浮球位置（`-1` = 默认右下角）；拖动后自动保存 |
+| `ramWarnPct` | `93` | 系统内存 ≥ 该值：空闲段变橙 + 橙色光晕 |
+| `ramCritPct` | `97` | 系统内存 ≥ 该值：空闲段变红 + 红色光晕 |
+| `tempWarnC` | `80` | GPU 温度 ≥ 该值（或 CPU ≥ `cpuWarnPct`）：光晕变橙 + 脸红流汗 + 「偏热」 |
+| `tempCritC` | `88` | GPU 温度 ≥ 该值：光晕变红 |
+| `cpuWarnPct` | `90` | CPU 占用率 ≥ 该值：计入过热告警 |
+
+### 4. 桌面快捷方式与开机自启
+
+- 桌面快捷方式指向 `Qwen4Widget.exe`，图标选 `qwen4_mascot.ico`；另一个快捷方式指向 `start_qwen4.cmd` 也可用同一个图标
+- 开机自启：右键菜单 → 设置 ▸ 开机自动启动悬浮球（在 `Startup` 文件夹创建 `.lnk`）
+
+## 🔌 数据从哪来（当前 Strata 适配）
+
+悬浮球每秒轮询本地 Control 网关 `http://127.0.0.1:8080`：
+
+| 接口 | 用途 |
+|---|---|
+| `GET /health` | 是否在线、模型是否加载 |
+| `GET /status` | `busy` / `queued`（忙碌状态、排队） |
+| `GET /metrics` | `live.state/tok_s`、`hardware.{cpu, gpu_util, gpu_temp, gpu_mem_used, gpu_mem_total, ram_used, ram_total}` |
+| `strata.exe` 工作集 | 模型占用内存（环形图绿色段） |
+| `logs/serve_engine.log` 修改时间 | 最后一次被调用的时间（空闲提醒依据） |
+
+> 引擎 `/metrics` 没有 CPU 温度字段，只有 CPU 占用率与 GPU 温度，所以过热看的是 **GPU 温度** 或 **CPU 占用率**。
+
+## 🗺 Roadmap：通用型本地模型控制器
+
+**结论：完全可以做成通用的本地模型悬浮窗控制器。** 现在的 UI（环、胶囊、悬停卡、告警、提醒、菜单）已经是通用的，只是“状态/指标采集”绑定了 Strata。把采集层抽象成 Adapter 即可适配 Ollama / LM Studio / llama.cpp server / vLLM 等。
+
+```text
+               ┌─────────────────────────────────────────┐
+               │           Widget UI（已完成·通用）        │
+               │  三色环 · 轮换胶囊 · 悬停卡 · 告警 · 气泡  │
+               └────────────────────┬────────────────────┘
+                                    │ IBackendAdapter
+        ┌──────────────┬────────────┼──────────────┬──────────────┐
+        ▼              ▼            ▼              ▼              ▼
+   StrataAdapter   OllamaAdapter  LlamaCppAdapter  LMStudioAdapter  GenericOpenAI
+   /health /metrics /api/ps      /health /metrics   /v1/models      /v1/models
+```
+
+- [x] **M0 今天的版本**：Strata/Qwen4 完整功能，实机验证（RTX 4070 Laptop 8G + 32G RAM）
+- [ ] **M1 配置外置**：`baseUrl`、`processName`、`startScript`、`stopScript`、`logPath`、`pageTitleKeyword`、`launcherExe` 全部移进 `widget.ini`，换模型不改代码
+- [ ] **M2 后端适配器**：`IBackendAdapter { Health(); Status(); Metrics(); ModelMemory(); }`
+  - Ollama：`/api/ps`（模型内存）、`/api/generate` 状态
+  - llama.cpp server：`/health`、`/metrics`（Prometheus）
+  - LM Studio / vLLM / 任意 OpenAI 兼容：`/v1/models` 探活
+- [ ] **M3 指标来源不再依赖引擎**：
+  - 内存/CPU：Windows API `GlobalMemoryStatusEx` + `GetSystemTimes`（对所有后端通用，精度足够）
+  - GPU 温度/显存：`nvidia-smi --query-gpu=temperature.gpu,memory.used --format=csv,noheader,nounits`（或 NVML），N 卡均可
+  - 模型进程内存：按进程名/端口反查 PID
+- [ ] **M4 打磨**：托盘多服务切换、首次运行向导（选后端→填端口→生成脚本）、安装包/便携 zip、浅色主题
+- [ ] **M5 众测**：欢迎在 Issues 里贴你的后端 & 截图
+
+## 🩺 常见问题
+
+| 现象 | 原因 / 解决 |
+|---|---|
+| 球被其他软件盖住 | 本程序已每 0.8s 重新置顶；若仍有遮挡可尝试把对方窗口取消置顶或把球拖到别处 |
+| 提示里「系统内存 0.0/0.0」 | `/metrics` 的 `hardware` 里嵌套了 `gpu_pcie_bottleneck`，不能简单截取 `{...}`；代码已改为整段 JSON 正则匹配 |
+| 提醒里文字被按钮压住 | 气泡文字设置了 `NoWrap`，只用 `\n` 换行；改文案请自己控制每行长度（约 16 个汉字以内） |
+| 关闭模型后立刻重启偶发 cuBLAS status 14 | 显存未完全释放；等几秒显存归零后重试即可（与悬浮球无关） |
+| 浏览器又开了新标签 | 本版已用 UIAutomation 枚举标签页并选中已有 `Strata` 标签；若之前已重复开过多个，手动关掉多余的即可 |
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 周嘉伟 (jackzhou6)
+
+<p align="center"><sub>如果这个小猫帮到了你，点个 ⭐ Star 吧～</sub></p>
