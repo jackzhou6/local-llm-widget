@@ -13,7 +13,7 @@
 <h1 align="center">🐱 Local LLM Widget · 本地模型桌面悬浮球</h1>
 <p align="center">
   一个永远是 <b>106×106</b> 的卡通小猫悬浮球，替你盯着本地大模型服务：<br>
-  <b>三色内存环 · 过热脸红流汗 · 空闲提醒省内存 · 一键启动 / 关闭 / 打开对话</b>
+  <b>三色内存环 · 过期脸江流汗 · 空闲提醒省内存 · 一键启动 / 关闭 / 打开对话</b>
 </p>
 
 ---
@@ -34,9 +34,9 @@
 | 功能 | 说明 |
 |---|---|
 | 🧠 **三色内存环** | 外圈按系统内存切三段：🟢 薄荷绿=模型占用（`strata.exe` 工作集）、🔵 天蓝=其他占用（已用−模型）、⚪ 淡灰蓝=空闲；从正上方顺时针排布，段间留 3° 空隙 |
-| 🔄 **胶囊轮换** | 球底胶囊每 3.2 秒轮换一项，一次只显示一个不拥挤：`已用 25.2G` → `已用 79%` → `模型 16.8G` → `其他 9.6G` → `空闲 5.2G`；生成时显示 `72t/s`；离线显示 `未开` |
+| 🔄 **胶囊轮换** | 球底胶囊每 6 秒轮换一项，一次只显示一个不拥挤：`已用 25.2G` → `已用 79%` → `模型 16.8G` → `其他 9.6G` → `空闲 5.2G`；生成时显示 `72t/s`；离线显示 `未开` |
 | 🖱 **悬停信息卡** | 鼠标移上去，球左侧滑出奶油卡通风小卡片（不遮挡、不用系统 ToolTip）：状态+空闲时长、系统内存、显存/温度/利用率、CPU/模型内存；超阈值的那一行文字变橙/红 |
-| 🌡 **过热告警** | GPU ≥ 80°C 或 CPU ≥ 90% → 外圈光晕变橙、**小猫脸蒙红晕 + 右脸滴汗**、卡片显示「偏热」；GPU ≥ 88°C 更红。内存 ≥ 93% / 97% → 环里空闲段变橙/红。阈值都可在 `widget.ini` 改 |
+| 🌡 **过期告警** | GPU ≥ 80°C 或 CPU ≥ 90% → 外圈光晕变橙、**小猫脸蒙红晕 + 右脸滴汗**、卡片显示「偏热」；GPU ≥ 88°C 更红。内存 ≥ 93% / 97% → 环里空闲段变橙/红。阈值都可在 `widget.ini` 改 |
 | 🌿 **空闲提醒** | 连续 N 分钟（默认 3）无调用：光晕变**枯叶黄**（图标尺寸不变），球旁弹 356×120 小气泡写「已经空闲 N 分钟…要关闭它释放内存吗？」；「先留着」（10 分钟后再提）与「关闭模型」两个卡通按钮左右对称；点关闭→「正在关闭…」→「已关闭，内存已释放 ✓」→ 球变灰「未开」。拖动球时气泡跟着走 |
 | 🚀 **一键启动 / 打开** | 左键单击：在线→按设置打开 DeepSeek Harness 或浏览器聊天页；离线→后台启动模型，等上线后自动打开目标。托盘双击同效 |
 | 🪟 **浏览器标签复用** | 用 UI Automation 枚举 Edge/Chrome 的全部标签页，按标题找 `Strata` 标签并**选中切回**（即使当前停在别的标签也不会新开页） |
@@ -71,7 +71,7 @@ local-llm-widget/
 │  ├─ widget.ini               # 配置（自动生成/保存）
 │  ├─ mascot_256.png           # 球内吉祥物图（可换）
 │  ├─ qwen4_mascot.ico         # exe / 快捷方式图标
-│  └─ src/…                    # 源码
+│  └─ Qwen4Widget.cs
 ├─ start_qwen4.cmd             # 启动模型服务脚本
 ├─ stop_qwen4.cmd              # 关闭模型服务脚本
 └─ logs/serve_engine.log       # 引擎日志（用于判断“最后一次调用时间”）
@@ -97,7 +97,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 
 - `start_qwen4.cmd`：启动本地模型（示例：`strata serve ... --kv k8v4 --vram-reserve-mib 384 --prefill 4096 --spec 3`），并把服务日志写到 `logs\serve_engine.log`
 - `stop_qwen4.cmd`：`netstat` 找 `127.0.0.1:8080` 的 LISTENING 进程 → `taskkill /PID /T /F`，再 `taskkill /IM strata.exe /F`
-- 吉祥物：`mascot_256.png`（球内图，建议透明底 256²）、`qwen4_mascot.ico`（exe 图标，多帧 BMP 帧）
+- 吉祥物：`mascot_256.png`（球内图，建议透明底 256²）、`qwen4_mascot.ico`（exe 图标，9 帧 16–256 BMP 帧）
 
 ### 3. 配置 `widget.ini`
 
@@ -110,7 +110,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 | `ramCritPct` | `97` | 系统内存 ≥ 该值：空闲段变红 + 红色光晕 |
 | `tempWarnC` | `80` | GPU 温度 ≥ 该值（或 CPU ≥ `cpuWarnPct`）：光晕变橙 + 脸红流汗 + 「偏热」 |
 | `tempCritC` | `88` | GPU 温度 ≥ 该值：光晕变红 |
-| `cpuWarnPct` | `90` | CPU 占用率 ≥ 该值：计入过热告警 |
+| `cpuWarnPct` | `90` | CPU 占用率 ≥ 该值：计入过期告警 |
 
 ### 4. 桌面快捷方式与开机自启
 
@@ -129,7 +129,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 | `strata.exe` 工作集 | 模型占用内存（环形图绿色段） |
 | `logs/serve_engine.log` 修改时间 | 最后一次被调用的时间（空闲提醒依据） |
 
-> 引擎 `/metrics` 没有 CPU 温度字段，只有 CPU 占用率与 GPU 温度，所以过热看的是 **GPU 温度** 或 **CPU 占用率**。
+> 引擎 `/metrics` 没有 CPU 温度字段，只有 CPU 占用率与 GPU 温度，所以过期看的是 **GPU 温度** 或 **CPU 占用率**。
 
 ## 🗺 Roadmap：通用型本地模型控制器
 
