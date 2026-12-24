@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420">
   <rect width="960" height="420" rx="22" fill="#0e1b1f"/>
   <text x="40" y="56" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="28" font-weight="700" fill="#f8fafc">三色内存环 · 胶囊轮换（示意图）</text>
-  <text x="40" y="88" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="18" fill="#94a3b8">环 = 系统内存切分：模型占用 / 其他占用 / 空闲内存，球底胶囊每 3.2 秒轮换一项</text>
+  <text x="40" y="88" font-family="Microsoft YaHei,Segoe UI,sans-serif" font-size="18" fill="#94a3b8">环 = 系统内存切分：模型占用 / 其他占用 / 空闲内存，球底胶囊每 6 秒轮换一项</text>
   <g transform="translate(170,250)">
     <circle r="86" fill="none" stroke="#1f3b40" stroke-width="12"/>
     <circle r="86" fill="none" stroke="#2dd4a0" stroke-width="12" stroke-linecap="round" stroke-dasharray="286 540" transform="rotate(-90)"/>
