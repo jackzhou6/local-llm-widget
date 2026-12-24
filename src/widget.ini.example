@@ -1,7 +1,37 @@
+# Local LLM Widget 配置示例（复制到 widget\widget.ini 后按需修改；改完重启悬浮球生效）
+# 所有键都可以不写，不写 = 使用默认值（默认值即下面的取值）
+
+# ---------- M1：后端与路径（换模型只改这里，不用改代码）----------
+# 后端类型：auto | strata | ollama | llamacpp | lmstudio | vllm | openai
+#   auto     = 自动识别（先看 baseUrl，没写就依次探测 8080 / 11434 / 1234 / 8000）
+#   openai   = 任意 OpenAI 兼容服务（GET /v1/models 探活）
+backend=auto
+# 服务地址；留空 = 按后端默认（strata/llamacpp 8080、ollama 11434、lmstudio 1234、vllm/openai 8000）
+baseUrl=
+# 模型进程名（统计模型占用内存）；留空 = 按后端默认（strata / ollama / llama-server / LM Studio / python）
+processName=
+# 启动 / 关闭脚本；留空 = 安装根目录下的 start_qwen4.cmd / stop_qwen4.cmd。支持相对路径和 %LOCALAPPDATA% 这类环境变量
+startScript=
+stopScript=
+# 引擎日志（用来判断“最后一次调用时间”）；留空 = 按后端默认（strata: logs\serve_engine.log；ollama: %LOCALAPPDATA%\Ollama\server.log）
+logPath=
+# 浏览器聊天页的标签关键词（复用已打开的标签，不重复开新页）；留空 = 按后端默认（Strata / Ollama / llama.cpp / LM Studio / vLLM）
+pageTitleKeyword=
+# 左键“打开 DeepSeek Harness”指向的程序；留空 = %LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe
+launcherExe=
+# 悬停卡标题显示的模型名；留空 = 按后端默认（如 Qwen4-35B-A3B 本地模型）
+modelName=
+
+# ---------- 日常行为 ----------
+# 连续多少分钟没被调用触发空闲提醒；0 = 不提醒
 idleMinutes=3
+# 左键单击打开什么：harness = DeepSeek Harness（启动器）；web = 浏览器聊天页
 clickAction=harness
+# 悬浮球位置（-1 = 默认右下角；拖动后自动保存）
 x=-1
 y=-1
+
+# ---------- 告警阈值 ----------
 ramWarnPct=93
 ramCritPct=97
 tempWarnC=80
